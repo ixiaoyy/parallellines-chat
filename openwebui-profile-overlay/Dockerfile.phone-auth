@@ -1,0 +1,8 @@
+ARG CHAT_BASE_IMAGE
+FROM ${CHAT_BASE_IMAGE}
+
+# Layer onto the exact running Chat image instead of rebuilding old frontend,
+# identity, model, or response overlays from scratch.
+RUN test -f /app/backend/open_webui/utils/main_profile_sync.py
+COPY main_profile_sync.py /app/backend/open_webui/utils/main_profile_sync.py
+RUN python -m py_compile /app/backend/open_webui/utils/main_profile_sync.py

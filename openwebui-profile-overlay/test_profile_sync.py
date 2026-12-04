@@ -48,6 +48,19 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
                 await sync_profile(self.user, {**self.claims, 'email_verified': value}, self.config, self.users)
         self.users.update_user_by_id.assert_not_awaited()
 
+    async def test_phone_only_alias_allows_repeat_login_without_writing_email(self):
+        subject = '703'
+        alias = hashlib.sha256(f'pingx:openwebui:v1:{subject}'.encode()).hexdigest()[:40] + '@phone-account.invalid'
+        claims = {**self.claims, 'sub': subject, 'pl_phone_verified': True,
+                  'email_verified': False, 'email': alias}
+        _, fields = await sync_profile(self.user, claims, self.config, self.users)
+        self.assertEqual(fields, ['name'])
+        self.users.update_user_by_id.assert_awaited_once_with('stable-id', {'name': 'Main username'}, db=None)
+        self.users.get_user_by_email.assert_not_awaited()
+        for wrong in ({'sub': '704'}, {'pl_phone_verified': 'true'}, {'email': 'unverified@example.invalid'}):
+            with self.assertRaises(HTTPException):
+                await sync_profile(self.user, {**claims, **wrong}, self.config, self.users)
+
     async def test_racing_conflict_rolls_back_and_redacts_database_values(self):
         self.users.update_user_by_id.side_effect = IntegrityError('email secret@example.invalid', {}, Exception('sensitive'))
         db = SimpleNamespace(rollback=AsyncMock())
