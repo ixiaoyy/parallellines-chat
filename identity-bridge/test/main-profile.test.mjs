@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requireMainProfile } from '../main-profile.mjs';
+import { profileEmailForClient, requireMainProfile } from '../main-profile.mjs';
+
+test('phone account alias is stable, non-deliverable, and scoped to Open WebUI', () => {
+  const phone = { phone_verified: true, email_verified: false };
+  const chat = 'parallellines-openwebui';
+  const alias = profileEmailForClient(chat, '703', phone);
+  assert.match(alias, /^[a-f0-9]{40}@phone-account\.invalid$/);
+  assert.equal(profileEmailForClient(chat, '703', phone), alias);
+  assert.notEqual(profileEmailForClient(chat, '704', phone), alias);
+  assert.equal(profileEmailForClient('parallellines-newapi', '703', phone), undefined);
+  assert.equal(profileEmailForClient('parallellines-tavern', '703', phone), undefined);
+  assert.equal(profileEmailForClient(chat, '703', { email: 'a@example.invalid' }), 'a@example.invalid');
+});
 import { validateIdentity } from '../main-bridge.mjs';
 
 const identity = { active: true, sub: '53', binding_id: 'a'.repeat(40), auth_expires_at: 2000000000,
@@ -29,5 +41,17 @@ test('Main roles retain exact authority values; missing legacy role grants nothi
   }
   for (const role of [undefined, null, '', 'root', 'ADMIN', true, 100, ['admin']]) {
     assert.throws(() => validateIdentity({ ...identity, role }, { now: 1000000 }), /main_role_invalid/);
+  }
+});
+
+test('only the verified phone flag permits a profile without email', () => {
+  const phone = { ...identity, email: null, email_verified: false, phone_verified: true };
+  const normalize = value => validateIdentity(value, { now: 1000000 });
+  assert.deepEqual(requireMainProfile(normalize(phone)), {
+    username: 'main-user', name: 'Main display', email_verified: false, phone_verified: true,
+  });
+  for (const flag of [false, 'true', null, 1]) {
+    assert.throws(() => requireMainProfile(normalize({ ...phone, phone_verified: flag })),
+      /main_profile_unverified/);
   }
 });
