@@ -117,6 +117,16 @@ class UnifiedBackend(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as caught: await self.m.unified_signout(request)
         self.assertEqual(caught.exception.status_code, 403)
 
+    async def test_old_bearer_cleanup_never_updates_new_browser_cookies(self):
+        request = types.SimpleNamespace(headers={'Origin': self.m.CHAT, 'Authorization': 'Bearer old-fixture'},
+                                        cookies={'token': 'new-fixture', 'oauth_session_id': 'oauth-row-B'})
+        self.m.local_identity = AsyncMock(return_value=(self.user, self.claims))
+        self.m.OAuthSessions.get_session_by_id_strict.return_value = types.SimpleNamespace(id='oauth-row-A', user_id='local-A', provider='oidc')
+        response = await self.m.local_signout(request)
+        self.assertEqual(response.status_code, 200)
+        self.m.OAuthSessions.delete_session_by_id.assert_awaited_once_with('oauth-row-A')
+        self.assertNotIn(b'set-cookie', [name for name, _ in response.raw_headers])
+
     async def test_rpc_reads_complete_bounded_stream_without_retry_or_redirect(self):
         m = load_helper()
         m.Config.get_many.return_value = {'oauth.client_id': m.CLIENT, 'oauth.client_secret': 's'*40}

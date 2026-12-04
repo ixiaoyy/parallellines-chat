@@ -54,9 +54,13 @@ class ApplyContract(unittest.TestCase):
         root_layout = (root/'src/routes/+layout.svelte').read_text(encoding='utf-8')
         self.assertIn('unifiedIdentityReset = true; bootstrapRequests.cancel();', root_layout)
         self.assertIn('if (value && unifiedIdentityReset) { user.set(null); return; }', root_layout)
+        self.assertIn('requestToken === localStorage.token && !hasPendingUnifiedCallback()', root_layout)
         page = (root/'src/routes/auth/+page.svelte').read_text(encoding='utf-8')
         self.assertIn("!$page.url.searchParams.has('mfa')", page)
         self.assertIn('!$config?.features?.main_unified_login && $config?.oauth?.auto_redirect', page)
+        self.assertIn('if (getCookie(\'token\') !== token) return;', page)
+        self.assertLess(page.index('const replacesOldSession = acceptUnifiedCallback(token);'),
+                        page.index('window.location.replace(safeReturn(redirectPath));'))
         router = ast.parse((root/'backend/open_webui/routers/auths.py').read_text(encoding='utf-8'))
         for name in ['signin', 'signup', 'ldap_auth']:
             method = next(value for value in router.body if isinstance(value, ast.AsyncFunctionDef) and value.name == name)

@@ -9,7 +9,7 @@
 - Main 是唯一普通凭据入口。统一模式在认证/开户/LDAP 连接前拒绝本地 signin/signup/ldap；普通用户的密码修改入口隐藏并拒绝，主站资料、稳定 `sub`、角色、模型连接和计费合同不变。
 - 新 Chat Web JWT 签入可信 Main binding、主体、有效期和具体 OAuthSession ID；同一上下文仍放在原生加密 token JSON。原生 OAuth/MFA 完成后才签发，不以邮箱合并或前端消息建立身份。
 - 私有 Web 请求和原生 Socket token 验证实时向发行方复核 Main。OAuth 行存在时还检查所属用户和元数据；只有原生合法剪枝造成的缺行可继续依赖签名上下文与 Main 实时状态。数据库/解密/authority 故障返回 503，不伪装退出。API key、automation/subagent 原路径不改，不调用账户级撤销。
-- 旧 bearer 审批 binding 没有 `pl_unified_browser:true`，不会自动变为统一登录；旧 Main OAuth Web JWT 需重新接续一次。当前浏览器 Main 退出/换号清旧私有 UI 和 host Cookie，未撤其他设备的 sid。
+- 旧 bearer 审批 binding 没有 `pl_unified_browser:true`，不会自动变为统一登录；旧 Main OAuth Web JWT 需重新接续一次。当前浏览器 Main 退出/换号清旧私有 UI 和对应的旧 Chat 令牌，未撤其他设备的 sid。登录回跳优先消费新 Cookie；核实新令牌后若替换了旧会话，只做一次完整导航，让旧页面和 Socket 不跟进新账号。
 - 用户退出先由本 RP Basic 凭据申请固定 Main 单次票据，再由 Main 撤原 sid。Main 不可用不伪报全站退出。出票竞争只再读一次 liveness，不重试出票。
 
 ## 接口和开关
@@ -26,7 +26,7 @@
 - `POST /auth/oidc/main-session-state` `{binding_id,subject}`：客户端必须拥有实际存活 Grant；可信统一绑定返回 `active/sub/binding_id/auth_expires_at/unified_browser`，真实无效返回 200 `active:false`，Main 故障 503。
 - `POST /auth/oidc/unified-logout-ticket` 同 proof：仅返回登记 RP 根地址对应的 `https://pingxingxian.space/auth/unified/logout?ticket=...`、60 秒；不接受调用方 return URL。
 - Chat `GET /api/v1/auths/unified/session`：原生真人依赖已复核后只给非敏感 subject/recovery 状态。
-- Chat `POST /api/v1/auths/unified/local-signout`：固定 Chat Origin，只清当前签名 JWT 所属 OAuth 行和 host Cookie，无需旧 Main 仍活跃。
+- Chat `POST /api/v1/auths/unified/local-signout`：固定 Chat Origin，无需旧 Main 仍活跃。有显式旧 bearer 时只清其所属 OAuth 行，不发送 `Set-Cookie`；浏览器自行清理仍与该旧令牌一致的 Cookie。原 Cookie 模式保留 host Cookie 清理行为。
 
 状态 frame 固定 Main SPA `/auth/unified/state?client=chat&request_id=<32lowerhex>`。父页严格核 Main origin、iframe window、nonce 和消息版本。只有 `available:true` 的匿名状态可当真实退出；不可用保留身份，不恢复成错误账号。frame 不传 token/email，focus/主站通知触发有限更新，不轮询。
 

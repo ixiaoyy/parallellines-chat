@@ -9,6 +9,18 @@ const ATTEMPT_KEY = 'pl:unified:oidc-attempt';
 let knownEpoch = '';
 let generation = 0;
 
+function browserTokenCookie(environment) {
+	return /(?:^|;\s*)token=([^;]*)/.exec(environment.document.cookie)?.[1] || null;
+}
+
+/** 回跳的新 Cookie 还未被原生回调消费时，即使本地有旧令牌，也由回调先处理。 */
+export function hasPendingUnifiedCallback(environment = globalThis) {
+	if (environment.location.pathname !== '/auth') return false;
+	const cookie = browserTokenCookie(environment);
+	return new URLSearchParams(environment.location.search).has('mfa') ||
+		Boolean(cookie && cookie !== environment.localStorage.getItem('token'));
+}
+
 /** 接受同源站内返回地址；拒绝协议、认证回环及跨站地址。 */
 export function safeReturn(value) {
 	if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\\x00-\x20]|%2f|%5c|%0[ad]/i.test(value)) return '/';
@@ -40,6 +52,7 @@ export function consumeGuestDraft(storage = sessionStorage) {
 
 /** 当前浏览器换号/退出只清理本地私有 UI 缓存；保留语言、主题和无关站点存储。 */
 export function clearPrivateState(environment = globalThis) {
+	const oldToken = environment.localStorage.getItem('token');
 	// 存储访问失败交给调用方显示恢复状态；不能清不掉旧凭据还接续新账号。
 	for (const key of Object.keys(environment.localStorage)) {
 		if (key.startsWith('chat-input') || ['token', 'settings', 'selectedModels', 'selectedTerminalId', 'redirectPath'].includes(key)) environment.localStorage.removeItem(key);
@@ -48,7 +61,21 @@ export function clearPrivateState(environment = globalThis) {
 	for (const key of Object.keys(environment.sessionStorage)) {
 		if (key.startsWith('chat-input') || [DRAFT_KEY, 'selectedModels', 'pl:model-authorization:auto-attempted', 'pendingOAuthToolId', 'oauthRedirectInProgressToolId'].includes(key)) environment.sessionStorage.removeItem(key);
 	}
-	environment.document.cookie = 'token=; Max-Age=0; path=/';
+	// 另一个标签页或登录回调可能已写入新 Cookie；浏览器只清本次旧令牌。
+	if (oldToken && browserTokenCookie(environment) === oldToken) {
+		environment.document.cookie = 'token=; Max-Age=0; path=/';
+	}
+}
+
+/** 仅在原生回调已向后端核实新令牌后调用；返回 true 时须重新进入页面以丢弃旧内存状态。 */
+export function acceptUnifiedCallback(token, environment = globalThis) {
+	const previous = environment.localStorage.getItem('token');
+	if (token === previous) return false;
+	++generation;
+	if (previous) clearPrivateState(environment);
+	knownEpoch = '';
+	environment.localStorage.removeItem(EPOCH_KEY);
+	return Boolean(previous);
 }
 
 /** 读取自己的 JWT 声明仅用于决定必须清旧 UI，绝不据此前端内容授予登录或权限。 */
@@ -63,25 +90,32 @@ function localClaims(token, environment) {
 export async function syncUnifiedSession(state, environment = globalThis) {
 	if (!state.available) return { available: false };
 	// 原生回调仍负责消费 Cookie/MFA；状态 frame 不能在其完成前发起第二次 OIDC。
-	if (environment.location.pathname === '/auth' && !environment.localStorage.getItem('token') &&
-		(new URLSearchParams(environment.location.search).has('mfa') || /(?:^|; )token=/.test(environment.document.cookie))) return { callback: true };
+	if (hasPendingUnifiedCallback(environment)) {
+		++generation;
+		return { callback: true };
+	}
 	const current = ++generation;
 	const token = environment.localStorage.getItem('token');
+	const isCurrent = () => current === generation && token === environment.localStorage.getItem('token') && !hasPendingUnifiedCallback(environment);
 	const local = token ? localClaims(token, environment) : {};
 	// 恢复标记仅用于请求后端再核白名单/直连；前端自称恢复不能授予任何权限。
 	if (token && local.pl_unified_recovery === true) {
 		const response = await environment.fetch('/api/v1/auths/unified/session', { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
-		if (current !== generation) return { cancelled: true };
+		if (!isCurrent()) return { cancelled: true };
 		if (response.status >= 500) return { available: false };
-		if (response.ok && (await response.json()).recovery === true) return { recovery: true };
+		if (response.ok) {
+			const value = await response.json();
+			if (!isCurrent()) return { cancelled: true };
+			if (value.recovery === true) return { recovery: true };
+		}
 	}
 	const previous = knownEpoch || environment.localStorage.getItem(EPOCH_KEY);
 	const changed = token && (!state.authenticated || local.pl_unified?.subject !== state.subject || (previous && previous !== state.auth_epoch));
 	if (changed) {
 		environment.dispatchEvent?.(new Event('pl:unified-private-reset'));
 		// 清理请求不要求旧 Main 仍有效；即使网络故障也先撤旧私有 UI，不能串到新账号。
-		try { await environment.fetch('/api/v1/auths/unified/local-signout', { method: 'POST', credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) }); } catch { /* Main 已明确身份变化；旧凭据服务端仍受绑定复核。 */ }
-		if (current !== generation) return { cancelled: true };
+		try { await environment.fetch('/api/v1/auths/unified/local-signout', { method: 'POST', credentials: 'omit', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) }); } catch { /* Main 已明确身份变化；旧凭据服务端仍受绑定复核。 */ }
+		if (!isCurrent()) return { cancelled: true };
 		try { clearPrivateState(environment); } catch { return { storage_unavailable: true }; }
 	}
 	if (!state.authenticated) {
@@ -93,10 +127,11 @@ export async function syncUnifiedSession(state, environment = globalThis) {
 	}
 	if (token && !changed) {
 		const response = await environment.fetch('/api/v1/auths/unified/session', { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
-		if (current !== generation) return { cancelled: true };
+		if (!isCurrent()) return { cancelled: true };
 		if (response.status >= 500) return { available: false };
 		if (response.ok) {
 			const value = await response.json();
+			if (!isCurrent()) return { cancelled: true };
 			if (value.recovery === true) return { recovery: true };
 			if (value.subject === state.subject && value.unified === true) {
 				knownEpoch = state.auth_epoch; environment.localStorage.setItem(EPOCH_KEY, knownEpoch);

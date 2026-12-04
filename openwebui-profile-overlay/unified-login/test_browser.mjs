@@ -60,9 +60,49 @@ test('A to B clears private UI before redirect and does not revoke another devic
   assert.equal(f.environment.sessionStorage.getItem('pendingOAuthToolId'), null);
   assert.equal(f.environment.localStorage.getItem('locale'), 'zh-CN');
   assert.equal(f.calls[0][1], '/api/v1/auths/unified/local-signout');
+  assert.equal(f.calls[0][2].credentials, 'omit');
   assert.deepEqual(f.calls.at(-1), ['assign', '/oauth/oidc/login']);
   await m.syncUnifiedSession({ ...central, subject: 'main-B', auth_epoch: 'epoch-B' }, f.environment);
   assert.equal(f.calls.filter(item => item[0] === 'assign').length, 1);
+});
+
+test('new callback cookie defers identity sync even with a stale local token', async () => {
+  const m = await moduleForTest(); const f = fixture();
+  const old = jwt({ pl_unified: { subject: 'main-B' } });
+  const fresh = jwt({ pl_unified: { subject: 'main-A' } });
+  f.environment.location.pathname = '/auth';
+  f.environment.document.cookie = 'token=' + fresh;
+  f.environment.localStorage.setItem('token', old);
+  f.environment.localStorage.setItem('pl:unified:epoch', 'epoch-B');
+  f.environment.localStorage.setItem('redirectPath', '/c/old');
+  f.environment.localStorage.setItem('chat-input-old', 'old private draft');
+  assert.deepEqual(await m.syncUnifiedSession(central, f.environment), { callback: true });
+  assert.deepEqual(f.calls, []);
+  assert.equal(m.acceptUnifiedCallback(fresh, f.environment), true);
+  assert.equal(f.environment.localStorage.getItem('chat-input-old'), null);
+  assert.equal(f.environment.localStorage.getItem('pl:unified:epoch'), null);
+  assert.equal(f.environment.document.cookie, 'token=' + fresh);
+  f.environment.localStorage.setItem('token', fresh);
+  f.environment.location.pathname = '/';
+  assert.deepEqual(await m.syncUnifiedSession(central, f.environment), { authenticated: true });
+  assert.deepEqual(f.calls.map(([kind, url]) => [kind, url]), [['fetch', '/api/v1/auths/unified/session']]);
+});
+
+test('late cleanup of an old token neither clears nor redirects a new session', async () => {
+  const m = await moduleForTest(); const f = fixture();
+  const old = jwt({ pl_unified: { subject: 'main-B' } });
+  const fresh = jwt({ pl_unified: { subject: 'main-A' } });
+  f.environment.localStorage.setItem('token', old);
+  let finish;
+  f.environment.fetch = () => new Promise(resolve => { finish = resolve; });
+  const stale = m.syncUnifiedSession(central, f.environment);
+  f.environment.document.cookie = 'token=' + fresh;
+  f.environment.localStorage.setItem('token', fresh);
+  finish({ status: 200, ok: true });
+  assert.deepEqual(await stale, { cancelled: true });
+  assert.equal(f.environment.localStorage.getItem('token'), fresh);
+  assert.equal(f.environment.document.cookie, 'token=' + fresh);
+  assert.deepEqual(f.calls, []);
 });
 
 test('same subject requires backend liveness; network outage keeps credentials; recovery requires backend confirmation', async () => {

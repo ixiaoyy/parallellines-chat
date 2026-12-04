@@ -69,7 +69,13 @@ def patch_root(source):
     });
 """
     source = once(source, "\tlet loaded = false;", "\tlet loaded = false;\n" + setup)
-    source = once(source, '<script>', "<script>\n\timport { watchUnifiedSession, syncUnifiedSession } from '$lib/apis/main-unified-browser.mjs';")
+    source = once(source, '<script>', "<script>\n\timport { watchUnifiedSession, syncUnifiedSession, hasPendingUnifiedCallback } from '$lib/apis/main-unified-browser.mjs';")
+    source = once(source, 'if (localStorage.token) {\n\t\t\t\t\t// Get Session User Info',
+                  'if (localStorage.token && !($config.features?.main_unified_login && hasPendingUnifiedCallback())) {\n\t\t\t\t\t// Get Session User Info')
+    source = once(source, 'window.fetch = async (input, init) => {\n\t\t\tconst response',
+                  'window.fetch = async (input, init) => {\n\t\t\t// 旧请求的 401 不能注销回跳刚保存的新令牌。\n\t\t\tconst requestToken = $config?.features?.main_unified_login ? localStorage.token : undefined;\n\t\t\tconst response')
+    source = once(source, '(await isCurrentSessionUnauthorized(originalFetch))',
+                  '(!($config?.features?.main_unified_login) || requestToken === localStorage.token && !hasPendingUnifiedCallback()) &&\n\t\t\t\t(await isCurrentSessionUnauthorized(originalFetch)) &&\n\t\t\t\t(!($config?.features?.main_unified_login) || requestToken === localStorage.token && !hasPendingUnifiedCallback())')
     source = once(source, "import { refreshChatList } from '$lib/stores/chatList';", "import { refreshChatList, resetChatListState } from '$lib/stores/chatList';")
     source = once(source, "\t\t\t\tawait setupSocket($config.features?.enable_websocket ?? true);",
                   "\t\t\t\tif (!$config.features?.main_unified_login) await setupSocket($config.features?.enable_websocket ?? true);")
@@ -80,8 +86,23 @@ def patch_root(source):
 
 def patch_auth_page(source):
     """保留原生 OAuth/MFA 回调，普通游客不显示第二套密码表单。"""
-    source = once(source, '<script lang="ts">', '<script lang="ts">\n\timport GuestChatShell from \'$lib/components/layout/GuestChatShell.svelte\';')
+    source = once(source, '<script lang="ts">', '<script lang="ts">\n\timport GuestChatShell from \'$lib/components/layout/GuestChatShell.svelte\';\n\timport { acceptUnifiedCallback, hasPendingUnifiedCallback, safeReturn } from \'$lib/apis/main-unified-browser.mjs\';')
     source = once(source, "$socket.emit('user-join',", "$socket?.emit('user-join',")
+    source = once(source, 'if ($user && !logout) {',
+                  'if ($user && !logout && !($config?.features?.main_unified_login && hasPendingUnifiedCallback())) {')
+    source = once(source, "\t\tlocalStorage.token = token;\n\t\tawait setSessionUser(sessionUser, localStorage.getItem('redirectPath') || null);", """\t\tconst redirectPath = localStorage.getItem('redirectPath');
+\t\tif ($config?.features?.main_unified_login && !sessionUser.next_step && !sessionUser.challenge_token) {
+\t\t\t// 回跳已验新令牌。有旧令牌时先清旧缓存，再离开本页以丢弃旧的内存和 Socket。
+\t\t\tif (getCookie('token') !== token) return;
+\t\t\tconst replacesOldSession = acceptUnifiedCallback(token);
+\t\t\tif (replacesOldSession) {
+\t\t\t\tlocalStorage.token = token;
+\t\t\t\twindow.location.replace(safeReturn(redirectPath));
+\t\t\t\treturn;
+\t\t\t}
+\t\t}
+\t\tlocalStorage.token = token;
+\t\tawait setSessionUser(sessionUser, redirectPath || null);""")
     source = once(source, 'if ($config?.oauth?.auto_redirect && !logout && !form && !error)', 'if (!$config?.features?.main_unified_login && $config?.oauth?.auto_redirect && !logout && !form && !error)')
     source = once(source, 'if (($config?.features?.auth_trusted_header ?? false) || $config?.features?.auth === false)', 'if (!$config?.features?.main_unified_login && (($config?.features?.auth_trusted_header ?? false) || $config?.features?.auth === false))')
     # MFA 仍显示上游原生第二因素界面；不能被游客壳遮掉，也不绕过原挑战。

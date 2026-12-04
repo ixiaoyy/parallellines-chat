@@ -48,16 +48,16 @@
       "after_sha256": "8718dafebeb192b9a7732f74603711ddd7cbbcb69387b9b0470ed0b846dd560e"
     },
     "src/routes/+layout.svelte": {
-      "before_sha256": "644e91985fd81dc7dd9b48ec9dabc846534066ce02a6474dcce7e151dc77f8cb",
-      "after_sha256": "8e53a6f698537f3f0cc1a940b0c0f88fe1954dfd1b6123b0b97f9268d0602345"
+      "before_sha256": "2f482b6dd28a9c714e3482dec27678d247cae85e5873939810e975582ebe7bc6",
+      "after_sha256": "84f442699f867fa8c3fbbc6bc78fe0a82a72466e8bb3db451f0aea66632f9aa3"
     },
     "src/routes/(app)/+layout.svelte": {
       "before_sha256": "a9092cbc16e7b1140d3773e03be0cad0a6ae0c8cca487d1c87b05a9f40dcdf31",
       "after_sha256": "79c61da54e9e9478431196f3fd48785b25e970b40c984773a87e6017f0e5764d"
     },
     "src/routes/auth/+page.svelte": {
-      "before_sha256": "0de45a8cf771e4748edfe8d760e9409972cfed12ae230301e437ff3a729b6fbf",
-      "after_sha256": "5464588ee7dc5d25165a4d6ad548ef10c1895ec34faa869fd88a6fd284012c74"
+      "before_sha256": "8f3c1cadcece8fad816fecb3075f0586143acb8964c897c5c958016cff8eab77",
+      "after_sha256": "7ad341eee41dde389213dc84b411086ad60f536caad856057aa01afa7d53e06e"
     }
   }
 }

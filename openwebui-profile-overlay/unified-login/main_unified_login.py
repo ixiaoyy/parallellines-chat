@@ -179,12 +179,17 @@ def delete_browser_cookies(response):
         response.delete_cookie(name, path='/')
 
 
+def cleanup_bearer(request):
+    """读取显式旧会话令牌；该调用不能替浏览器修改当前 Cookie。"""
+    value = request.headers.get('Authorization', '').split()
+    return value[1] if len(value) == 2 and value[0].lower() == 'bearer' else None
+
+
 async def local_identity(request):
     """本地签名/账户撤销校验用于清理已被 Main 撤销的当前浏览器，不先要求 Main 活跃。"""
     from open_webui.utils.auth import decode_token, is_valid_token
     from open_webui.models.users import Users
-    value = request.headers.get('Authorization', '').split()
-    token = value[1] if len(value) == 2 and value[0].lower() == 'bearer' else request.cookies.get('token', '')
+    token = cleanup_bearer(request) or request.cookies.get('token', '')
     claims = decode_token(token) if token else None
     if not claims or claims.get('typ', 'session') != 'session' or not await is_valid_token(claims, getattr(request.app.state, 'redis', None)):
         return None, None
@@ -192,7 +197,7 @@ async def local_identity(request):
 
 
 async def local_signout(request):
-    """仅清当前 JWT 关联的 OAuth 行与 host Cookie；用于确认主站退出/换号后的本地清理。"""
+    """清主站退出或换号对应的 OAuth 行；只有原 Cookie 模式仍清 host Cookie。"""
     if not enabled() or request.headers.get('Origin') != CHAT:
         raise denied('main_unified_origin_denied', 403)
     user, claims = await local_identity(request)
@@ -202,7 +207,9 @@ async def local_signout(request):
         if row and row.user_id == user.id and row.provider == 'oidc' and not await OAuthSessions.delete_session_by_id(row.id):
             raise denied('main_unified_local_cleanup_failed', 503)
     response = JSONResponse({'status': True}, headers={'Cache-Control': 'no-store'})
-    delete_browser_cookies(response)
+    # 异步旧令牌清理的响应可能晚于新回跳；响应不能按名字删除已替换的 Cookie。
+    if not cleanup_bearer(request):
+        delete_browser_cookies(response)
     return response
 
 
