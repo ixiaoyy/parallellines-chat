@@ -1,9 +1,9 @@
 {
-  "purpose": "Native model records and read access for the three explicitly approved upstream IDs; no service operations performed by this agent.",
+  "purpose": "Native model records and read access for the four explicitly approved upstream IDs; no service operations performed by this agent.",
   "openwebui_version": "v0.12.5",
   "openwebui_commit": "f7ac7ee10962ddec0017f5c29b6740d9b9c5faca",
   "deployment_performed": false,
-  "authorized_ids": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-sol"],
+  "authorized_ids": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"],
   "grant_to_add": {"principal_type": "user", "principal_id": "*", "permission": "read"},
   "precheck": {
     "method": "GET",
@@ -21,7 +21,8 @@
     "new_record_payloads": [
       {"id": "gpt-6-luna", "name": "gpt-6-luna", "access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]},
       {"id": "gpt-6.1-terra", "name": "gpt-6.1-terra", "access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]},
-      {"id": "gpt-6.1-sol", "name": "gpt-6.1-sol", "access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]}
+      {"id": "gpt-6.2-sol", "name": "gpt-6.2-sol", "access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]},
+      {"id": "gpt-6.2-astra", "name": "gpt-6.2-astra", "access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]}
     ],
     "existing_record_semantics": "access_grants replaces the complete grant set; merge existing grants in memory before submission. name only supplies the name when this route creates a missing record. Do not use /sync or model-delete/recreate.",
     "upstream_calls": "This route does not test the provider or call a model. A database record/grant alone does not prove inference or quota accounting.",
@@ -37,7 +38,7 @@
     "method": "GET",
     "route": "/api/models?refresh=true",
     "identity": "A legitimate normal OAuth user with a fresh provider-issued access/refresh token session",
-    "expected_ids": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-sol"],
+    "expected_ids": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"],
     "no_anonymous_access": "user:* is the public-to-logged-in-user grant. Do not use principal_type=anyone. The native list/chat endpoints require a verified user/admin session; pending and anonymous users do not pass that dependency.",
     "no_billing_bypass": "Read grants only expose/use the model through native authorization. The NewAPI adapter independently requires the trusted mapped identity and enforces that user's balance on each billable call.",
     "no_role_changes": true,

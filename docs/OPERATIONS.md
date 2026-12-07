@@ -114,10 +114,10 @@ refresh locking, one Chat worker unless shared locking is configured, and the
 existing short lifetime. Real browser/model acceptance is separate from the
 local mock-authority protocol tests.
 
-## Native Responses for the three approved models
+## Native Responses for the four approved models
 
 The shared trusted OAuth connection uses `api_type: responses` for
-`gpt-6-luna`, `gpt-6.1-terra`, and `gpt-6.1-sol`. Keep its base URL ending in
+`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, and `gpt-6.2-astra`. Keep its base URL ending in
 `/oauth-relay/v1`; Open WebUI appends `/responses` itself. Do not append the
 endpoint to the configured base URL or enable New API's Chat-to-Responses
 conversion, which is incompatible with this installation's standard billing.

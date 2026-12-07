@@ -120,7 +120,7 @@ class ResponsesRelease(base.Release):
         result = json.loads((self.run_dir / 'receipt.json').read_text())
         result.update({'api_type': 'responses', 'configuration_changed': configuration['changed'],
                        'config_backup': str(backup), 'source_commit': self.s['source_commit'],
-                       'models': ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol'],
+                       'models': ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'],
                        'offline_validation_run': False, 'model_requests': 0})
         (self.run_dir / 'receipt.json').write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)

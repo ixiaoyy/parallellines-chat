@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 // This helper does not change OIDC scopes, user roles, balances or provider secrets.
 export const CHAT_BASE = 'https://chat.pingxingxian.space';
 export const RELAY_BASE = 'https://api.pingxingxian.space/oauth-relay/v1';
-export const MODEL_IDS = Object.freeze(['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol']);
+export const MODEL_IDS = Object.freeze(['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra']);
 const READ_GRANT = Object.freeze({ principal_type: 'user', principal_id: '*', permission: 'read' });
 const IMAGE_FLAGS = ['ENABLE_IMAGE_GENERATION', 'ENABLE_IMAGE_EDIT', 'ENABLE_IMAGE_PROMPT_GENERATION'];
 const CONFIGS = [
@@ -124,7 +124,7 @@ export async function configureModelAccess(input, { fetchImpl = globalThis.fetch
     check(config.auth_type === 'system_oauth', 'openai.unapproved-auth');
     check(config.forward_cookies === false, 'openai.cookie-forwarding');
     const configKey = Object.hasOwn(currentOpenAI.OPENAI_API_CONFIGS, '0') ? '0' : url;
-    // 三个批准模型共用此连接；仅切换协议，保留连接索引、身份、权限及所有其他参数。
+    // 四个批准模型共用此连接；仅切换协议，保留连接索引、身份、权限及所有其他参数。
     const nextOpenAI = { ...currentOpenAI, OPENAI_API_CONFIGS: { ...currentOpenAI.OPENAI_API_CONFIGS, [configKey]: { ...config, api_type: 'responses' } } };
     const changed = !isDeepStrictEqual(currentOpenAI, nextOpenAI);
     if (changed) {

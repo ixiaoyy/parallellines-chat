@@ -183,7 +183,7 @@ def load_native_runtime():
 
         async def create_model(self, user_id):
             """复用原生 Models 创建最小模型及版本记录，初始无授权，不改其他模型。"""
-            result = await Models.insert_new_model(ModelForm(id=MODEL, name='OpenRouter 免费', meta=ModelMeta(), params=ModelParams(), access_grants=[]), user_id)
+            result = await Models.insert_new_model(ModelForm(id=MODEL, name=('OpenRouter 免费' if MODEL == 'openrouter/free' else MODEL), meta=ModelMeta(), params=ModelParams(), access_grants=[]), user_id)
             require(result is not None, 'model_create_failed')
 
         async def add_grant(self):
@@ -345,7 +345,10 @@ if __name__ == '__main__':
     parser.add_argument('action', nargs='?', choices=('plan', 'apply', 'rollback'), default='plan')
     parser.add_argument('backup', nargs='?', type=Path)
     parser.add_argument('--owner-user-id')
+    # 限于已发布的平台模型；不接受任意供应商或角色标识。
+    parser.add_argument('--model', choices=('openrouter/free', 'gpt-6.2-sol', 'gpt-6.2-astra'), default=MODEL)
     args = parser.parse_args()
+    MODEL = args.model
     os.umask(0o077)
     progress = {'write_attempted': False, 'completed': []}
     try:

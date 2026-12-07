@@ -1,8 +1,8 @@
-# 三个模型的原生 Responses 修复
+# 平台模型的原生 Responses 修复
 
 ## 行为与边界
 
-批准的模型为 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.1-sol`，共用现有
+批准的模型为 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.2-astra`，共用现有
 `https://api.pingxingxian.space/oauth-relay/v1` 连接。将该连接的 `api_type`
 设为 `responses`，由 Open WebUI 原生入口转换消息、工具、结果及流式事件。
 不在 New API 启用 Chat-to-Responses 转换，不改变现有计费保护。
@@ -13,7 +13,7 @@
 - 若已经提供原生 `reasoning.effort`，以该值为准，保留其他 reasoning 字段。
 - 未显式选择 `none` 时，保留模型推理默认值，移除不兼容的 `temperature`、
   `top_p`、`top_logprobs` 和对应 logprobs include；删除 Chat 专属的顶层 `logprobs`。
-- 上述参数调整只针对三个精确模型 ID，其他模型沿用原生转换行为。
+- 上述参数调整只针对列出的精确模型 ID 及兼容的旧版 gpt-6.1-sol，其他模型沿用原生转换行为。
 
 模型 ID、默认模型、各模型参数记录、登录、OAuth 用户身份、权限、余额、
 计费和后台任务的模型归属均不修改。图片输入和工具回传继续使用原生转换。
@@ -65,4 +65,4 @@ Responses 转换补丁，不执行语法检查、测试、lint 或前端重建�
 本次用户明确要求不做离线验证。服务健康、运行源码与配置读回只能证明部署生效；
 真实重新登录、刷新、工具调用、实际聊天及用户扣费仍是独立验收，不自动发起付费请求。
 
-依据：[OpenAI 三个模型的接口兼容说明](https://developers.openai.com/api/docs/guides/latest-model#gpt-6-astra-update-api-and-model-parameters)。
+依据：[OpenAI 平台模型的接口兼容说明](https://developers.openai.com/api/docs/guides/latest-model#gpt-6-astra-update-api-and-model-parameters)。
