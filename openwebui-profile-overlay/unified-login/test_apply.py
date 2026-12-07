@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -58,7 +59,6 @@ class ApplyContract(unittest.TestCase):
         page = (root/'src/routes/auth/+page.svelte').read_text(encoding='utf-8')
         self.assertIn("!$page.url.searchParams.has('mfa')", page)
         self.assertIn('!$config?.features?.main_unified_login && $config?.oauth?.auto_redirect', page)
-        self.assertIn('if (getCookie(\'token\') !== token) return;', page)
         self.assertLess(page.index('const replacesOldSession = acceptUnifiedCallback(token);'),
                         page.index('window.location.replace(safeReturn(redirectPath));'))
         router = ast.parse((root/'backend/open_webui/routers/auths.py').read_text(encoding='utf-8'))
@@ -73,6 +73,40 @@ class ApplyContract(unittest.TestCase):
         start = '    # auth by api key\n'
         end = '    # auth by jwt token\n'
         self.assertEqual(auth[auth.index(start):auth.index(end)], original[original.index(start):original.index(end)])
+
+    def test_auth_callback_after_cookie_becomes_httponly(self):
+        page = overlay.patch_auth_page((self.baseline/'src/routes/auth/+page.svelte').read_text(encoding='utf-8'))
+        handler = page[page.index('const oauthCallbackHandler'):page.index('let onboarding')]
+        # 执行实际生成的回调：模拟浏览器在验证响应后隐藏 Cookie，以及中途换号。
+        script = handler + """
+const assert = require('node:assert/strict');
+const document = {}, $config = { features: { main_unified_login: true } };
+const localStorage = { getItem(key) { return this[key] ?? null; } };
+const window = { location: { replace() { throw Error('unexpected redirect'); } } };
+const acceptUnifiedCallback = () => false;
+let result, onVerify;
+const setSessionUser = async user => { result = user; };
+const getSessionUser = async () => onVerify();
+(async () => {
+    for (const mode of ['success', 'new-cookie', 'switched', 'signed-out', 'wrong-response', 'mfa', 'pending']) {
+        document.cookie = 'token=fresh'; localStorage.token = 'old'; result = null;
+        const user = mode === 'mfa' ? {challenge_token:'challenge'} :
+            mode === 'pending' ? {next_step:'pending'} : {token:mode === 'wrong-response' ? 'wrong' : 'fresh'};
+        onVerify = () => {
+            document.cookie = mode === 'new-cookie' ? 'token=newer' : '';
+            if (mode === 'switched') localStorage.token = 'newer';
+            if (mode === 'signed-out') delete localStorage.token;
+            return user;
+        };
+        await oauthCallbackHandler();
+        const accepted = ['success', 'mfa', 'pending'].includes(mode);
+        assert.equal(result, accepted ? user : null, mode);
+        assert.equal(localStorage.token, accepted ? 'fresh' : mode === 'switched' ? 'newer' :
+            mode === 'signed-out' ? undefined : 'old', mode);
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        subprocess.run(['node', '-'], input=script, text=True, check=True)
 
     def test_changed_baseline_and_existing_new_file_stop_before_any_write(self):
         root = self.fixture(); first = next(iter(overlay.PATCHERS))

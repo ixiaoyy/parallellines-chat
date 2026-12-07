@@ -56,8 +56,8 @@
       "after_sha256": "79c61da54e9e9478431196f3fd48785b25e970b40c984773a87e6017f0e5764d"
     },
     "src/routes/auth/+page.svelte": {
-      "before_sha256": "8f3c1cadcece8fad816fecb3075f0586143acb8964c897c5c958016cff8eab77",
-      "after_sha256": "7ad341eee41dde389213dc84b411086ad60f536caad856057aa01afa7d53e06e"
+      "before_sha256": "7250acfc60ba5f9da0b7cff2c1d233a24caef166b557d16b1a1e355e6fff12f5",
+      "after_sha256": "956e59cf576884b28ba078d33b32073b31e52a2ca8510149c3c286cfda5b602c"
     }
   }
 }

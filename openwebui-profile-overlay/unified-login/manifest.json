@@ -19,7 +19,7 @@
     },
     "src/routes/auth/+page.svelte": {
       "before_sha256": "609789633f5e8a7eebd5afb28ee0ae9c7086d03bf72c9c0456b67dc49cf8eb09",
-      "after_sha256": "8f3c1cadcece8fad816fecb3075f0586143acb8964c897c5c958016cff8eab77"
+      "after_sha256": "7250acfc60ba5f9da0b7cff2c1d233a24caef166b557d16b1a1e355e6fff12f5"
     },
     "src/lib/apis/auths/index.ts": {
       "before_sha256": "a27b6132f348fea7ee49563fa40c015ea2e6aa74a2781ac34d9563db8c703f0d",

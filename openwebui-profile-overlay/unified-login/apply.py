@@ -90,10 +90,16 @@ def patch_auth_page(source):
     source = once(source, "$socket.emit('user-join',", "$socket?.emit('user-join',")
     source = once(source, 'if ($user && !logout) {',
                   'if ($user && !logout && !($config?.features?.main_unified_login && hasPendingUnifiedCallback())) {')
+    source = once(source, "const sessionUser = await getSessionUser(token)", """// 验证期间其他标签页可能换号或退出，保存请求发起时的身份。
+		const localTokenAtRequest = localStorage.getItem('token');
+		const sessionUser = await getSessionUser(token)""")
     source = once(source, "\t\tlocalStorage.token = token;\n\t\tawait setSessionUser(sessionUser, localStorage.getItem('redirectPath') || null);", """\t\tconst redirectPath = localStorage.getItem('redirectPath');
 \t\tif ($config?.features?.main_unified_login && !sessionUser.next_step && !sessionUser.challenge_token) {
 \t\t\t// 回跳已验新令牌。有旧令牌时先清旧缓存，再离开本页以丢弃旧的内存和 Socket。
-\t\t\tif (getCookie('token') !== token) return;
+\t\t\t// auths/ 验证后会将 Cookie 转为 HttpOnly；只拒绝可见的新 Cookie 或已变化的本地身份。
+			const visibleToken = getCookie('token');
+			if (sessionUser.token !== token || (visibleToken && visibleToken !== token)
+				|| localStorage.getItem('token') !== localTokenAtRequest) return;
 \t\t\tconst replacesOldSession = acceptUnifiedCallback(token);
 \t\t\tif (replacesOldSession) {
 \t\t\t\tlocalStorage.token = token;
