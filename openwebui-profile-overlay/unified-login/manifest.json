@@ -15,7 +15,7 @@
     },
     "src/routes/+layout.svelte": {
       "before_sha256": "cd763821f9581bcd6ac5bd8949432cc7c87457738eabf79813880bf4dbaeefaa",
-      "after_sha256": "bc053c4624ad659727c5a0de0f58c2c03375181ac5726b0c36ffd87d97cede05"
+      "after_sha256": "4a69d2d1d4ef714d166a19da147f96f1204198f10346cf9f88fc7c95c29b8c0b"
     },
     "src/routes/auth/+page.svelte": {
       "before_sha256": "609789633f5e8a7eebd5afb28ee0ae9c7086d03bf72c9c0456b67dc49cf8eb09",
@@ -55,7 +55,7 @@
     },
     "src/lib/apis/main-unified-browser.mjs": {
       "before_sha256": null,
-      "after_sha256": "e388d4b24075eec5025f8e8e5fed9725283e229bbdf9bd3c13c56b7fe4f2e02c"
+      "after_sha256": "db8315f19dc21e7dac11f61830cee94b29e7fcc27b37db638292cc3ca5f908be"
     },
     "src/lib/components/layout/GuestChatShell.svelte": {
       "before_sha256": null,

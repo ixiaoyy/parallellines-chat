@@ -2,6 +2,8 @@
 export const MAIN_ORIGIN = 'https://pingxingxian.space';
 export const CHAT_ORIGIN = 'https://chat.pingxingxian.space';
 export const STATE_TYPE = 'pl:unified-session';
+export const UNIFIED_LOCAL_EXPIRY_EVENT = 'pl:unified-local-expiry';
+export const UNIFIED_SESSION_PATH = '/api/v1/auths/unified/session';
 export const DRAFT_KEY = 'pl:unified-guest-draft.v1';
 const MAX_DRAFT = 20000;
 const EPOCH_KEY = 'pl:unified:epoch';
@@ -100,7 +102,7 @@ export async function syncUnifiedSession(state, environment = globalThis) {
 	const local = token ? localClaims(token, environment) : {};
 	// 恢复标记仅用于请求后端再核白名单/直连；前端自称恢复不能授予任何权限。
 	if (token && local.pl_unified_recovery === true) {
-		const response = await environment.fetch('/api/v1/auths/unified/session', { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
+		const response = await environment.fetch(UNIFIED_SESSION_PATH, { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
 		if (!isCurrent()) return { cancelled: true };
 		if (response.status >= 500) return { available: false };
 		if (response.ok) {
@@ -126,7 +128,7 @@ export async function syncUnifiedSession(state, environment = globalThis) {
 		return { authenticated: false };
 	}
 	if (token && !changed) {
-		const response = await environment.fetch('/api/v1/auths/unified/session', { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
+		const response = await environment.fetch(UNIFIED_SESSION_PATH, { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
 		if (!isCurrent()) return { cancelled: true };
 		if (response.status >= 500) return { available: false };
 		if (response.ok) {
@@ -193,12 +195,15 @@ export function watchUnifiedSession(onState, environment = globalThis) {
 	};
 	environment.window.addEventListener('message', message);
 	environment.window.addEventListener('focus', refresh);
+	// 本地会话先过期时，不等下次聚焦；沿用既有单次状态读取和跳转去重。
+	environment.window.addEventListener(UNIFIED_LOCAL_EXPIRY_EVENT, refresh);
 	frame.addEventListener('load', refresh);
 	environment.document.body.appendChild(frame);
 	refresh();
 	return () => {
 		destroyed = true; environment.clearTimeout(timer);
 		environment.window.removeEventListener('message', message);
-		environment.window.removeEventListener('focus', refresh); frame.remove();
+		environment.window.removeEventListener('focus', refresh);
+		environment.window.removeEventListener(UNIFIED_LOCAL_EXPIRY_EVENT, refresh); frame.remove();
 	};
 }

@@ -119,9 +119,34 @@ test('same subject requires backend liveness; network outage keeps credentials; 
   assert.ok(f.environment.localStorage.getItem('token'));
 });
 
+test('local expiry and verification 401 both reconnect only after Main confirms its session', async () => {
+  for (const clearedFirst of [false, true]) {
+    const m = await moduleForTest(); const f = fixture();
+    f.environment.localStorage.setItem('token', jwt({ pl_unified: { subject: central.subject } }));
+    f.environment.fetch = async () => {
+      if (clearedFirst) m.clearPrivateState(f.environment);
+      return { status: 401, ok: false };
+    };
+    const result = await m.syncUnifiedSession(central, f.environment);
+    if (clearedFirst) {
+      // 旧结果仍须取消；只有过期通知唤起的下一份主站状态能接续。
+      assert.deepEqual(result, { cancelled: true });
+      assert.deepEqual(f.calls, []);
+      assert.deepEqual(await m.syncUnifiedSession(anonymous, f.environment), { authenticated: false });
+      assert.deepEqual(f.calls, []);
+      assert.deepEqual(await m.syncUnifiedSession(central, f.environment), { pending: true });
+    } else {
+      assert.deepEqual(result, { pending: true });
+    }
+    assert.deepEqual(await m.syncUnifiedSession(central, f.environment), { needs_action: true });
+    assert.deepEqual(f.calls, [['assign', '/oauth/oidc/login']]);
+  }
+});
+
 test('iframe strictly validates origin/source/nonce and never treats timeout as anonymous', async () => {
   const m = await moduleForTest(); const listeners = new Map(); const timers = new Map(); const frames = []; const states = [];
-  const frame = { contentWindow: { postMessage() {} }, addEventListener() {}, remove() { this.removed = true; } };
+  const requests = [];
+  const frame = { contentWindow: { postMessage: (...args) => requests.push(args) }, addEventListener() {}, remove() { this.removed = true; } };
   const environment = { document: { createElement: () => frame, body: { appendChild: value => frames.push(value) } },
     crypto: { randomUUID: () => '01234567-89ab-cdef-0123-456789abcdef' },
     window: { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
@@ -135,5 +160,9 @@ test('iframe strictly validates origin/source/nonce and never treats timeout as 
   message(); assert.equal(states.at(-1).subject, 'main-A');
   message({ data: { ...data, authenticated: false, subject: 'main-A', auth_epoch: null } });
   assert.equal(states.length, 2);
+  listeners.get(m.UNIFIED_LOCAL_EXPIRY_EVENT)();
+  listeners.get('focus')();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1][1], m.MAIN_ORIGIN);
   stop(); assert.equal(frame.removed, true); assert.equal(listeners.size, 0); assert.equal(frames.length, 1);
 });

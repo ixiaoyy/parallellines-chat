@@ -56,6 +56,10 @@ class ApplyContract(unittest.TestCase):
         self.assertIn('unifiedIdentityReset = true; bootstrapRequests.cancel();', root_layout)
         self.assertIn('if (value && unifiedIdentityReset) { user.set(null); return; }', root_layout)
         self.assertIn('requestToken === localStorage.token && !hasPendingUnifiedCallback()', root_layout)
+        self.assertIn('requestUrl.pathname !== UNIFIED_SESSION_PATH', root_layout)
+        expiry = root_layout.split('const clearExpiredSession = () => {', 1)[1].split('const isCurrentSessionUnauthorized', 1)[0]
+        self.assertLess(expiry.index('clearPrivateState();'), expiry.index('new Event(UNIFIED_LOCAL_EXPIRY_EVENT)'))
+        self.assertLess(expiry.index('new Event(UNIFIED_LOCAL_EXPIRY_EVENT)'), expiry.index('userSignOut()'))
         page = (root/'src/routes/auth/+page.svelte').read_text(encoding='utf-8')
         self.assertIn("!$page.url.searchParams.has('mfa')", page)
         self.assertIn('!$config?.features?.main_unified_login && $config?.oauth?.auto_redirect', page)

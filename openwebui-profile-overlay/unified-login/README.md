@@ -28,7 +28,9 @@
 - Chat `GET /api/v1/auths/unified/session`：原生真人依赖已复核后只给非敏感 subject/recovery 状态。
 - Chat `POST /api/v1/auths/unified/local-signout`：固定 Chat Origin，无需旧 Main 仍活跃。有显式旧 bearer 时只清其所属 OAuth 行，不发送 `Set-Cookie`；浏览器自行清理仍与该旧令牌一致的 Cookie。原 Cookie 模式保留 host Cookie 清理行为。
 
-状态 frame 固定 Main SPA `/auth/unified/state?client=chat&request_id=<32lowerhex>`。父页严格核 Main origin、iframe window、nonce 和消息版本。只有 `available:true` 的匿名状态可当真实退出；不可用保留身份，不恢复成错误账号。frame 不传 token/email，focus/主站通知触发有限更新，不轮询。
+状态 frame 固定 Main SPA `/auth/unified/state?client=chat&request_id=<32lowerhex>`。父页严格核 Main origin、iframe window、nonce 和消息版本。只有 `available:true` 的匿名状态可当真实退出；不可用保留身份，不恢复成错误账号。frame 不传 token/email；聚焦、主站通知或 Chat 本地会话过期触发有限更新，不轮询。
+
+统一会话复核的 `401` 由统一登录流程处理，不触发通用退出。其他请求或本地计时器先确认过期时，只卸载旧 Chat 会话和私有缓存，再请求主站新状态。只有主站仍已登录才按现有规则自动接续，同一主站会话不循环跳转；用户主动退出仍走原流程。
 
 ## 应用与构建
 

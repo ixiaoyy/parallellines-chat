@@ -48,8 +48,8 @@
       "after_sha256": "8718dafebeb192b9a7732f74603711ddd7cbbcb69387b9b0470ed0b846dd560e"
     },
     "src/routes/+layout.svelte": {
-      "before_sha256": "2f482b6dd28a9c714e3482dec27678d247cae85e5873939810e975582ebe7bc6",
-      "after_sha256": "84f442699f867fa8c3fbbc6bc78fe0a82a72466e8bb3db451f0aea66632f9aa3"
+      "before_sha256": "9bf089091ea697ba2df0ab4fe4a90a9ce8aae87166c2e3458e0e101032b228dd",
+      "after_sha256": "d82955d21333f62c7368345b932e9edec25933af4c85db0e989a5fc6df421d59"
     },
     "src/routes/(app)/+layout.svelte": {
       "before_sha256": "a9092cbc16e7b1140d3773e03be0cad0a6ae0c8cca487d1c87b05a9f40dcdf31",

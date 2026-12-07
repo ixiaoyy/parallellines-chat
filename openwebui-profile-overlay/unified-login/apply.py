@@ -33,6 +33,7 @@ def patch_root(source):
     setup = r"""
     let unifiedSocketPending = false;
     let unifiedIdentityReset = false;
+    const showStorageError = () => toast.error('登录信息无法更新，请清除本站数据后重试。');
     onMount(() => {
         let stopState;
         // 中央身份变化先卸载旧私有页面和 Socket，再清缓存/接续新账号。
@@ -51,7 +52,7 @@ def patch_root(source):
             if (value?.features?.main_unified_login && !stopState) {
                 stopState = watchUnifiedSession((state) => {
                     void syncUnifiedSession(state).then((result) => {
-                        if (result?.storage_unavailable) toast.error('登录信息无法更新，请清除本站数据后重试。');
+                        if (result?.storage_unavailable) showStorageError();
                     }).catch(() => console.warn('main_unified_state_unavailable'));
                 });
             }
@@ -69,7 +70,30 @@ def patch_root(source):
     });
 """
     source = once(source, "\tlet loaded = false;", "\tlet loaded = false;\n" + setup)
-    source = once(source, '<script>', "<script>\n\timport { watchUnifiedSession, syncUnifiedSession, hasPendingUnifiedCallback } from '$lib/apis/main-unified-browser.mjs';")
+    # 自动过期只卸载本地会话；重新读取主站实时状态，不使用主动退出接口。
+    source = once(source, '<script>', "<script>\n\timport { watchUnifiedSession, syncUnifiedSession, hasPendingUnifiedCallback, clearPrivateState, UNIFIED_LOCAL_EXPIRY_EVENT, UNIFIED_SESSION_PATH } from '$lib/apis/main-unified-browser.mjs';")
+    source = once(source, "\t\tuser.set(null);\n\t\tlocalStorage.removeItem('token');", """\t\tif ($config?.features?.main_unified_login) {
+\t\t\t// 保留正在回跳的新身份；旧会话过期只清当前 Chat 状态，之后重新向主站询问。
+\t\t\ttry {
+\t\t\t\tif (hasPendingUnifiedCallback()) return;
+\t\t\t\twindow.dispatchEvent(new Event('pl:unified-private-reset'));
+\t\t\t\tclearPrivateState();
+\t\t\t} catch {
+\t\t\t\tshowStorageError();
+\t\t\t\treturn;
+\t\t\t} finally {
+\t\t\t\tisAuthRedirectInProgress = false;
+\t\t\t}
+\t\t\twindow.dispatchEvent(new Event(UNIFIED_LOCAL_EXPIRY_EVENT));
+\t\t\treturn;
+\t\t}
+\t\tuser.set(null);
+\t\tlocalStorage.removeItem('token');""")
+    source = once(source, "requestUrl.origin === backendOrigin && resolveFetchHeaders(input, init).has('authorization')",
+                  """requestUrl.origin === backendOrigin &&
+\t\t\t\t// 统一会话复核自己处理 401；通用清理抢先删令牌会取消它的接续。
+\t\t\t\t(!($config?.features?.main_unified_login) || requestUrl.pathname !== UNIFIED_SESSION_PATH) &&
+\t\t\t\tresolveFetchHeaders(input, init).has('authorization')""")
     source = once(source, 'if (localStorage.token) {\n\t\t\t\t\t// Get Session User Info',
                   'if (localStorage.token && !($config.features?.main_unified_login && hasPendingUnifiedCallback())) {\n\t\t\t\t\t// Get Session User Info')
     source = once(source, 'window.fetch = async (input, init) => {\n\t\t\tconst response',

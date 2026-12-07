@@ -75,8 +75,8 @@
       "after_sha256": "6bf8bf8b2356a8fbc9059fddb281065040edf6ad26cd39bc0d089da342a7374f"
     },
     "src/routes/+layout.svelte": {
-      "before_sha256": "bc053c4624ad659727c5a0de0f58c2c03375181ac5726b0c36ffd87d97cede05",
-      "after_sha256": "2f482b6dd28a9c714e3482dec27678d247cae85e5873939810e975582ebe7bc6"
+      "before_sha256": "4a69d2d1d4ef714d166a19da147f96f1204198f10346cf9f88fc7c95c29b8c0b",
+      "after_sha256": "9bf089091ea697ba2df0ab4fe4a90a9ce8aae87166c2e3458e0e101032b228dd"
     },
     "src/routes/(app)/+layout.svelte": {
       "before_sha256": "5cdfefa6169b76b70525981ff5aa1ab483e97b2fad656d8627af06b6e49c3c0f",
