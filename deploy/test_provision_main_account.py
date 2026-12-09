@@ -44,3 +44,15 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError): self.call(email="new@example.invalid")
         self.assertEqual(self.db.execute("SELECT count(*) FROM auth").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM user").fetchone()[0], 1)
+
+    def test_native_policy_uses_current_group_and_rejects_oauth_overrides(self):
+        self.db.execute("CREATE TABLE config(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        self.db.execute("INSERT INTO config VALUES(?,?)", ("ui.default_group_id", '"normal"'))
+        env = {
+            "ENABLE_OAUTH_SIGNUP": "true", "DEFAULT_USER_ROLE": "user",
+            "MAIN_UNIFIED_LOGIN_ENABLED": "true", "OAUTH_CLIENT_ID": "parallellines-openwebui",
+            "OPENID_PROVIDER_URL": adapter.ISSUER,
+        }
+        self.assertEqual(adapter.native_policy(self.db, env), (["*"], "normal"))
+        with self.assertRaises(ValueError):
+            adapter.native_policy(self.db, {**env, "ENABLE_OAUTH_PERSISTENT_CONFIG": "true"})
