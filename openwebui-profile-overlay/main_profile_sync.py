@@ -1,5 +1,6 @@
 """Narrow existing-subject profile synchronization; no account linking or role writes."""
 
+import hashlib
 import os
 
 from fastapi import HTTPException
@@ -17,6 +18,18 @@ def check_configuration(auth_config):
         raise HTTPException(409, detail='主站资料同步配置需要管理员检查。')
 
 
+def is_phone_profile(user_data, email):
+    subject = user_data.get('sub')
+    if not (
+        user_data.get('pl_phone_verified') is True
+        and user_data.get('email_verified') is False
+        and isinstance(subject, str) and subject
+    ):
+        return False
+    alias_key = hashlib.sha256(f'pingx:openwebui:v1:{subject}'.encode()).hexdigest()[:40]
+    return email == f'{alias_key}@phone-account.invalid'
+
+
 async def sync_profile(user, user_data, auth_config, users, db=None):
     changes = {}
     if auth_config.OAUTH_UPDATE_NAME_ON_LOGIN:
@@ -27,10 +40,11 @@ async def sync_profile(user, user_data, auth_config, users, db=None):
             changes['name'] = name
     if auth_config.OAUTH_UPDATE_EMAIL_ON_LOGIN:
         email = user_data.get(auth_config.OAUTH_EMAIL_CLAIM)
-        if user_data.get('email_verified') is not True or not isinstance(email, str) or not email:
+        phone_only = is_phone_profile(user_data, email)
+        if not phone_only and (user_data.get('email_verified') is not True or not isinstance(email, str) or not email):
             raise HTTPException(409, detail='请先在主站验证邮箱，再重新登录。')
-        email = email.lower()
-        if email != user.email.lower():
+        if not phone_only and email.lower() != user.email.lower():
+            email = email.lower()
             owner = await users.get_user_by_email(email, db=db)
             if owner is not None and owner.id != user.id:
                 raise HTTPException(409, detail='主站资料与已有账号冲突，请联系管理员。')

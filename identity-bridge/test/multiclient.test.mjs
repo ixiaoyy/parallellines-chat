@@ -140,8 +140,8 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
       assert.ok(flow.interaction);
       assert.deepEqual([...location.searchParams.keys()], ['interaction_id']);
     }
-    function approve(flow, sub) {
-      const identity = { active: true, sub, binding_id: secret(), auth_expires_at: Math.floor(Date.now() / 1000) + 900, name: `Synthetic ${sub}` };
+    function approve(flow, sub, profile = {}) {
+      const identity = { active: true, sub, binding_id: secret(), auth_expires_at: Math.floor(Date.now() / 1000) + 900, name: `Synthetic ${sub}`, ...profile };
       const code = secret();
       approvals.set(code, { interaction: flow.interaction, identity });
       states.set(identity.binding_id, identity);
@@ -290,6 +290,39 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
         assert.equal(tokens.refresh_token, undefined);
         assert.equal(tokens.scope.split(' ').includes('email'), false);
         assert.equal(tokens.scope.split(' ').includes('offline_access'), false);
+      } finally {
+        chatClient.profileSyncEnabled = false;
+        apiClient.profileSyncEnabled = false;
+      }
+    });
+
+    await t.test('a phone-only subject works in all clients and loses access when Main revokes the binding', async () => {
+      chatClient.profileSyncEnabled = true;
+      apiClient.profileSyncEnabled = true;
+      try {
+        const sub = '703';
+        for (const client of clients) {
+          const scope = client === chatClient ? 'openid profile email offline_access'
+            : client === apiClient ? 'openid profile email' : 'openid profile';
+          const flow = await begin(client, { scope });
+          assertMainRedirect(flow);
+          const approval = approve(flow, sub, { username: 'phone-fixture', phone_verified: true, email_verified: false, role: 'user' });
+          const callback = await callbackAfterFinish(flow, await finish(flow, approval.code));
+          const tokens = await exchange({ ...flow, callback });
+          const getProfile = () => fetch(userinfoEndpoint, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+          const response = await getProfile();
+          assert.equal(response.status, 200);
+          const profile = await response.json();
+          assert.equal(profile.sub, sub);
+          assert.equal(profile.aud, client.clientId);
+          if (client === chatClient) assert.match(profile.email, /^[a-f0-9]{40}@phone-account\.invalid$/);
+          else assert.equal(profile.email, undefined);
+          assert.notEqual(profile.email_verified, true);
+          if (client === apiClient) assert.equal(profile.pl_phone_verified, true);
+          assert.equal(profile.phone, undefined);
+          states.delete(approval.identity.binding_id);
+          assert.equal((await getProfile()).status, 401);
+        }
       } finally {
         chatClient.profileSyncEnabled = false;
         apiClient.profileSyncEnabled = false;

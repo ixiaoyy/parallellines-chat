@@ -1,7 +1,7 @@
 import Provider, { interactionPolicy, errors } from 'oidc-provider';
 import { createMainBridge, MainAuthorityError } from './main-bridge.mjs';
 import { renderLoginFailure, loginFailureLanguage, loginFailureTarget } from './error-page.mjs';
-import { requireMainProfile } from './main-profile.mjs';
+import { profileEmailForClient, requireMainProfile } from './main-profile.mjs';
 import { createRelyingPartySessions } from './rp-session.mjs';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -116,7 +116,7 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
     // Pinned oidc-provider 9.13.2 accepts only S256; every registered client requires it.
     pkce: { required: () => true },
     scopes: ['openid', 'profile', 'email', 'offline_access'],
-    claims: { openid: ['sub', 'pl_binding', 'pl_auth_exp', ...(config.unifiedAuthEnabled ? ['pl_unified_browser'] : []), 'iss', 'aud'], profile: ['name', 'preferred_username', 'pl_role'], email: ['email', 'email_verified'] },
+    claims: { openid: ['sub', 'pl_binding', 'pl_auth_exp', ...(config.unifiedAuthEnabled ? ['pl_unified_browser'] : []), 'iss', 'aud'], profile: ['name', 'preferred_username', 'pl_role', 'pl_phone_verified'], email: ['email', 'email_verified'] },
     // 保留两个现有客户端的 ID-token 资料声明形状。
     conformIdTokenClaims: false,
     // 新 Chat 仍须原生 offline-access 同意；New API 和 Tavern 的注册不允许刷新。
@@ -139,8 +139,10 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
         identity = identityFor(ctx, token);
         if (identity.sub !== sub) return undefined;
         const state = await bridge.sessionState(identity);
-        const profileSync = clientsById.get(token?.clientId || ctx.oidc.client?.clientId)?.profileSyncEnabled === true;
+        const clientId = token?.clientId || ctx.oidc.client?.clientId;
+        const profileSync = clientsById.get(clientId)?.profileSyncEnabled === true;
         const profile = profileSync ? requireMainProfile(state) : {};
+        const profileEmail = profileEmailForClient(clientId, sub, profile);
         const effective = { ...identity, ...profile, auth_expires_at: Math.min(identity.auth_expires_at, state.auth_expires_at) };
         if (effective.auth_expires_at <= now()) return undefined;
         ctx.state.plMainIdentity = effective;
@@ -149,7 +151,8 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
           claims: async use => {
             const claims = { sub, preferred_username: profileSync ? profile.username : 'pl-' + sub,
               name: profileSync ? profile.name : identity.name,
-              ...(profileSync ? { email: profile.email, email_verified: true } : {}),
+              ...(profileSync ? { email: profileEmail, email_verified: profile.email_verified } : {}),
+              ...(profile.phone_verified ? { pl_phone_verified: true } : {}),
               pl_binding: identity.binding_id, pl_auth_exp: effective.auth_expires_at };
             if (use !== 'userinfo') return claims;
             // UserInfo's token is the provider-validated AccessToken, never caller metadata.

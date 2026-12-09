@@ -1,0 +1,10 @@
+# 私有开户工具只挂到既有 Chat 容器，不新增进程、端口或数据库。
+services:
+  openwebui:
+    volumes:
+      - type: bind
+        source: ${CHAT_SIGNUP_PROVISION_SCRIPT:?Set the absolute path to the reviewed private CLI}
+        target: /opt/pl/provision-main-account.py
+        read_only: true
+        bind:
+          create_host_path: false

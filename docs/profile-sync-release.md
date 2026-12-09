@@ -74,3 +74,20 @@ main-account login button inside Chat again; they do not need to visit the API
 site. Check free model discovery with an ordinary user's own session and the
 native model-read grants, without making a paid model request. Conflicts stop
 profile synchronization; they never trigger a name/email-based merge.
+
+### Registration before the first Chat visit
+
+The Main registration runner can call `deploy/provision-main-account.py` privately
+in the **existing** pinned Open WebUI container. Mount that script read-only using
+`deploy/signup-account-cli.overlay.yaml` when preparing the authorized release;
+the fixed runner argv is `docker exec -i <existing-chat-container> python -B /opt/pl/provision-main-account.py`.
+It accepts a validated Main subject, username and email over private stdin. With
+no arguments it previews; `--apply` creates only a missing native user, auth
+record and any configured default group in one SQLite transaction. No login,
+token, password disclosure, model call or browser redirect. Conflicts and missing
+native policy are not bypassed. The stable provider is `oidc`; phone-only users
+use the same non-deliverable subject alias as the phone-aware issuer. The alias
+is not a verified email. Use the current profile-sync module and issuer in the
+same release, including the existing Chat session recovery patches. Test with
+the matching live image in an authorized isolated environment before enabling
+Main's start timestamp. Removing the CLI mount does not remove users or sessions.
