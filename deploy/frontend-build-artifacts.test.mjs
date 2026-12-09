@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_FEATURE_ORDER, UPSTREAM_COMMIT, loadOverlaySpecs } from './build-chat-frontend.mjs';
+import { RELEASE_FEATURE_ORDER, UPSTREAM_COMMIT, loadOverlaySpecs } from './build-chat-frontend.mjs';
 import { packageFrontendBuild, privateDebugDockerIgnore, verifyPublicFrontend } from './frontend-build-artifacts.mjs';
 
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -41,7 +41,7 @@ function writeAsset(root, name, bytes) {
 
 function publicFixture(t) {
   const options = fixture(t);
-  const featureOrder = [...DEFAULT_FEATURE_ORDER, 'frontend-chat-error-guidance', 'frontend-model-capabilities'];
+  const featureOrder = RELEASE_FEATURE_ORDER;
   options.metadata = {
     upstream_commit: UPSTREAM_COMMIT,
     feature_order: featureOrder,

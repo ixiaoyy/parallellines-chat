@@ -23,7 +23,7 @@ export const DEFAULT_FEATURE_ORDER = Object.freeze([
 	'frontend-chat-rooms'
 ]);
 export const RELEASE_FEATURE_ORDER = Object.freeze([
-	...DEFAULT_FEATURE_ORDER, 'frontend-chat-error-guidance', 'frontend-model-capabilities'
+	...DEFAULT_FEATURE_ORDER, 'frontend-chat-error-guidance', 'frontend-model-capabilities', 'frontend-config-preload'
 ]);
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -267,7 +267,7 @@ export function prepareUnifiedFrontend(options, repositoryRoot, specs) {
 	verifyFiles(source, relevant(specs.expected), 'prepared_source');
 }
 
-/** 在上传前或下载后用同一十层来源校验两项公开输入，不处理同目录的其他构建输出。 */
+/** 在上传前或下载后用同一发布来源链校验两项公开输入，不处理同目录的其他构建输出。 */
 export function verifyReleaseFrontend(output, repositoryRoot = REPO_ROOT, { trafficAnalytics = false } = {}) {
 	const { hashes } = loadOverlaySpecs(repositoryRoot, RELEASE_FEATURE_ORDER);
 	const trafficLoaderSha = trafficAnalytics ? sha256(readTrafficLoaderBytes(repositoryRoot)) : null;

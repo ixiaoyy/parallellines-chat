@@ -79,7 +79,7 @@ jobs:
         timeout-minutes: 12
         run: npm ci --force --ignore-scripts --prefer-offline --no-audit --no-fund
 
-      - name: Build the reviewed ten-layer browser assets
+      - name: Build the reviewed browser assets
         run: |
           set -euo pipefail
           # 纯前端模式不应用后端；直接走统一入口，不执行会下载 Pyodide 的 npm build。
