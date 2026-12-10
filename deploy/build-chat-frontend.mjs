@@ -295,13 +295,14 @@ export function prepareUnifiedFrontend(options, repositoryRoot, specs) {
 }
 
 /** 在上传前或下载后用同一发布来源链校验两项公开输入，不处理同目录的其他构建输出。 */
-export function verifyReleaseFrontend(output, repositoryRoot = REPO_ROOT, { trafficAnalytics = false } = {}) {
-	const { hashes } = loadOverlaySpecs(repositoryRoot, RELEASE_FEATURE_ORDER);
+export function verifyReleaseFrontend(output, repositoryRoot = REPO_ROOT, { trafficAnalytics = false, geminiLive = false } = {}) {
+	const featureOrder = geminiLive ? [...RELEASE_FEATURE_ORDER, 'gemini-live-preview'] : RELEASE_FEATURE_ORDER;
+	const { hashes } = loadOverlaySpecs(repositoryRoot, featureOrder);
 	const trafficLoaderSha = trafficAnalytics ? sha256(readTrafficLoaderBytes(repositoryRoot)) : null;
 	return verifyPublicFrontend({
 		publicDirectory: path.join(output, 'frontend-build'),
 		manifestPath: path.join(output, 'frontend-build-manifest.json'),
-		metadata: publicMetadata(RELEASE_FEATURE_ORDER, hashes, trafficLoaderSha)
+		metadata: publicMetadata(featureOrder, hashes, trafficLoaderSha)
 	});
 }
 
@@ -388,11 +389,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	if (args[0] === '--verify-public') {
 		const rest = args.slice(1);
 		const trafficAnalytics = rest.includes('--traffic-analytics');
-		const targets = rest.filter((arg) => arg !== '--traffic-analytics');
+		const geminiLive = rest.includes('--gemini-live');
+		const targets = rest.filter((arg) => arg !== '--traffic-analytics' && arg !== '--gemini-live');
 		if (targets.length !== 1 || targets[0].startsWith('--')) {
-			throw new Error('usage: node deploy/build-chat-frontend.mjs --verify-public <OUTPUT> [--traffic-analytics]');
+			throw new Error('usage: node deploy/build-chat-frontend.mjs --verify-public <OUTPUT> [--traffic-analytics] [--gemini-live]');
 		}
-		console.log(JSON.stringify(verifyReleaseFrontend(targets[0], REPO_ROOT, { trafficAnalytics })));
+		console.log(JSON.stringify(verifyReleaseFrontend(targets[0], REPO_ROOT, { trafficAnalytics, geminiLive })));
 	} else {
 		console.log(JSON.stringify(runUnifiedFrontendBuild(args)));
 	}

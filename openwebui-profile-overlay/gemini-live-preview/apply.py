@@ -26,7 +26,7 @@ def replace_anchors(source, changes, label):
     return source.encode()
 
 
-def prepare(root):
+def prepare(root, backend_only=False):
     """保留原生 Realtime 和其他审计规则，仅增加试用路由和管理员入口。"""
     audio = replace_anchors((root / AUDIO_ROUTER).read_text(encoding='utf-8'), (
         ('from open_webui.routers.audio import realtime\n',
@@ -34,12 +34,6 @@ def prepare(root):
         ('router.include_router(realtime.router)\n',
          'router.include_router(realtime.router)\nrouter.include_router(gemini_live.router)\n'),
     ), 'audio_router')
-    sidebar = replace_anchors((root / SIDEBAR).read_text(encoding='utf-8'), (
-        ("import ChatRoomsLink from './Sidebar/ChatRoomsLink.svelte';\n",
-         "import ChatRoomsLink from './Sidebar/ChatRoomsLink.svelte';\n\timport GeminiLiveLink from './Sidebar/GeminiLiveLink.svelte';\n"),
-        ('<ChatRoomsLink compact />\n', "<ChatRoomsLink compact />\n\t\t\t\t\t{#if $user?.role === 'admin'}<GeminiLiveLink compact />{/if}\n"),
-        ('<ChatRoomsLink />\n', "<ChatRoomsLink />\n\t\t\t\t\t\t{#if $user?.role === 'admin'}<GeminiLiveLink />{/if}\n"),
-    ), 'sidebar')
     # 保存请求携带长期 Key，令牌响应也有凭据；只保留这两个路径的审计元数据。
     audit = replace_anchors((root / AUDIT).read_text(encoding='utf-8'), (
         ('            or personal_settings_path\n        )\n',
@@ -47,18 +41,26 @@ def prepare(root):
          "            or request.url.path.rstrip('/') in ('/api/v1/audio/gemini-live/key', '/api/v1/audio/gemini-live/token')\n"
          '        )\n'),
     ), 'audit')
-    return {
-        AUDIO_ROUTER: audio,
-        AUDIT: audit,
-        SIDEBAR: sidebar,
-        **{name: (HERE / file).read_text(encoding='utf-8').encode() for name, file in FILES.items()},
-    }
+    result = {AUDIO_ROUTER: audio, AUDIT: audit}
+    if not backend_only:
+        sidebar = replace_anchors((root / SIDEBAR).read_text(encoding='utf-8'), (
+            ("import ChatRoomsLink from './Sidebar/ChatRoomsLink.svelte';\n",
+             "import ChatRoomsLink from './Sidebar/ChatRoomsLink.svelte';\n\timport GeminiLiveLink from './Sidebar/GeminiLiveLink.svelte';\n"),
+            ('<ChatRoomsLink compact />\n', "<ChatRoomsLink compact />\n\t\t\t\t\t{#if $user?.role === 'admin'}<GeminiLiveLink compact />{/if}\n"),
+            ('<ChatRoomsLink />\n', "<ChatRoomsLink />\n\t\t\t\t\t\t{#if $user?.role === 'admin'}<GeminiLiveLink />{/if}\n"),
+        ), 'sidebar')
+        result[SIDEBAR] = sidebar
+    result.update({name: (HERE / file).read_text(encoding='utf-8').encode()
+                   for name, file in FILES.items() if not backend_only or name.startswith('backend/')})
+    return result
 
 
-def apply(root, check=False):
+def apply(root, check=False, backend_only=False):
     """先校验完整前后像，仅在全套文件匹配时写入构建源。"""
     root = Path(root).resolve(strict=True)
     manifest = json.loads((HERE / 'manifest.json').read_text(encoding='utf-8'))['files']
+    if backend_only:
+        manifest = {name: hashes for name, hashes in manifest.items() if name.startswith('backend/')}
     for name, hashes in manifest.items():
         target = root / name
         if target.is_symlink() or not target.resolve().is_relative_to(root):
@@ -66,7 +68,7 @@ def apply(root, check=False):
         before = hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else None
         if before != hashes['before_sha256']:
             raise ValueError(f'gemini_live_source_baseline_changed:{name}')
-    result = prepare(root)
+    result = prepare(root, backend_only)
     if result.keys() != manifest.keys():
         raise ValueError('gemini_live_source_inventory_changed')
     for name, content in result.items():
@@ -83,5 +85,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('root')
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--backend-only', action='store_true')
     args = parser.parse_args()
-    apply(args.root, args.check)
+    apply(args.root, args.check, args.backend_only)

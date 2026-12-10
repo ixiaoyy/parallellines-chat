@@ -19,7 +19,9 @@ class FrontendOnlyRelease(base.Release):
     def verify_recipe(self, manifest):
         """旧性能包仍按旧摘要校验；统一构建包绑定全部叠加层及现行流量脚本。"""
         features = manifest.get('feature_order')
+        gemini = self.s.get('gemini_live') is True
         if features is None:
+            base.check(not gemini, 'gemini_release_chain_required')
             patch = self.source / 'openwebui-profile-overlay/frontend-performance/frontend-performance.patch'
             base.check(manifest.get('performance_patch_sha256') == base.digest(patch.read_bytes()), 'frontend_patch_mismatch')
             return
@@ -28,22 +30,34 @@ class FrontendOnlyRelease(base.Release):
         base.check(recipe.get('schema') == 1 and recipe.get('upstream_commit') == manifest['upstream_commit'] and
                    isinstance(expected, list) and 0 < len(expected) <= 64 and
                    all(isinstance(name, str) and re.fullmatch(r'[a-z0-9-]+', name) for name in expected) and
-                   len(set(expected)) == len(expected) and features == expected and
+                   len(set(expected)) == len(expected) and 'gemini-live-preview' not in expected and
+                   features == (expected + ['gemini-live-preview'] if gemini else expected) and
                    recipe.get('preserved_runtime') == manifest.get('preserved_runtime') == ['pyodide/'],
                    'frontend_release_chain_changed')
         digests = {}
         backend = []
-        for index, name in enumerate(expected):
+        for index, name in enumerate(features):
             raw = (self.source / 'openwebui-profile-overlay' / name / 'manifest.json').read_bytes()
             layer = json.loads(raw)
             base.check(layer.get('upstream_commit') == recipe['upstream_commit'] and
-                       layer.get('feature_order', expected[:index + 1]) == expected[:index + 1],
+                       layer.get('feature_order', features[:index + 1]) == features[:index + 1],
                        'frontend_layer_contract_changed')
             digests[name] = base.digest(raw)
             paths = {p: v for p, v in layer.get('files', {}).items() if p.startswith('backend/')}
             paths.update({'backend/open_webui/' + p: v for p, v in layer.get('backend', {}).items()})
-            backend.extend([name, p, pair['before_sha256'], pair['after_sha256']]
-                           for p, pair in sorted(paths.items()))
+            if name != 'gemini-live-preview':
+                backend.extend([name, p, pair['before_sha256'], pair['after_sha256']]
+                               for p, pair in sorted(paths.items()))
+            else:
+                base.check(set(paths) == {
+                    'backend/open_webui/routers/audio/__init__.py',
+                    'backend/open_webui/routers/audio/gemini_live.py',
+                    'backend/open_webui/utils/audit.py',
+                }, 'gemini_backend_scope_changed')
+                for p, pair in paths.items():
+                    if pair['before_sha256'] is not None:
+                        base.check(self.s['expected_source'].get(p) == pair['before_sha256'], 'gemini_backend_before_changed')
+                self.gemini_after = {p: v['after_sha256'] for p, v in paths.items()}
         base.check(manifest.get('feature_manifests') == digests, 'frontend_release_manifests_changed')
         base.check(recipe.get('backend_contract_sha256') ==
                    base.digest(json.dumps(backend, separators=(',', ':'), ensure_ascii=False).encode()),
@@ -58,15 +72,29 @@ class FrontendOnlyRelease(base.Release):
         base.check(self.phase == 'chat' and self.s['source_root'] == '/app' and self.s['interpreter'] == 'python',
                    'frontend_chat_scope_required')
         context = base.safe_path(self.s['frontend_context'])
-        base.check({p.name for p in context.iterdir()} == {
-            'frontend-build', 'frontend-build-manifest.json', '.dockerignore', 'Dockerfile.performance'},
-            'public_frontend_context_only')
+        gemini = self.s.get('gemini_live') is True
+        inventory = {'frontend-build', 'frontend-build-manifest.json', '.dockerignore', 'Dockerfile.performance'}
+        if gemini:
+            inventory.add('gemini-live-preview')
+        base.check({p.name for p in context.iterdir()} == inventory, 'public_frontend_context_only')
         for name in ('frontend-build-manifest.json', '.dockerignore', 'Dockerfile.performance'):
             base.check((context / name).is_file() and not (context / name).is_symlink(), 'invalid_frontend_context_file')
         assets = context / 'frontend-build'
         base.check(assets.is_dir() and not assets.is_symlink(), 'invalid_frontend_assets')
         dockerfile = self.source / 'openwebui-profile-overlay/Dockerfile.performance'
-        base.check((context / 'Dockerfile.performance').read_bytes() == dockerfile.read_bytes(), 'frontend_dockerfile_changed')
+        docker_bytes = dockerfile.read_bytes()
+        if gemini:
+            overlay = self.source / 'openwebui-profile-overlay/gemini-live-preview'
+            runtime = context / 'gemini-live-preview'
+            names = {'apply.py', 'gemini_live.py', 'manifest.json'}
+            base.check(runtime.is_dir() and not runtime.is_symlink() and
+                       {p.name for p in runtime.iterdir()} == names, 'gemini_runtime_inventory_changed')
+            for name in names:
+                actual = runtime / name
+                base.check(actual.is_file() and not actual.is_symlink() and
+                           actual.read_bytes() == (overlay / name).read_bytes(), 'gemini_runtime_input_changed')
+            docker_bytes += b'\n' + (overlay / 'Dockerfile.append').read_bytes()
+        base.check((context / 'Dockerfile.performance').read_bytes() == docker_bytes, 'frontend_dockerfile_changed')
         manifest_bytes = (context / 'frontend-build-manifest.json').read_bytes()
         base.check(base.digest(manifest_bytes) == self.s['frontend_manifest_sha256'], 'frontend_manifest_changed')
         manifest = json.loads(manifest_bytes)
@@ -92,6 +120,8 @@ class FrontendOnlyRelease(base.Release):
                    'base_image_changed')
         # 继承已核对的后端/Pyodide 源文件基线；仅将前端首页预期值替换为本次发布结果。
         self.s['desired_source'] = {**self.s['expected_source'], 'build/index.html': expected['index.html']}
+        if gemini:
+            self.s['desired_source'].update(self.gemini_after)
         return context, self.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', self.s['new_image']])
 
     def update(self, service, context):

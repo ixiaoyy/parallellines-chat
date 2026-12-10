@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      gemini_live:
+        description: Build the fixed Gemini Live frontend and backend package (requires traffic analytics)
+        required: false
+        type: boolean
+        default: false
       force_rebuild:
         description: Bypass exact-input reuse and rebuild the public bundle
         required: false
@@ -50,9 +55,13 @@ jobs:
           key=$(node deploy/frontend-release-cache-key.mjs "$GITHUB_SHA" "$TRAFFIC_ANALYTICS")
           printf "key=%s\n" "$key" >> "$GITHUB_OUTPUT"
 
+      - name: Require the current traffic loader for Gemini deployments
+        if: ${{ inputs.gemini_live && !inputs.traffic_analytics }}
+        run: exit 1
+
       - name: Restore verified public bundle for unchanged inputs
         id: frontend-cache
-        if: ${{ !inputs.force_rebuild }}
+        if: ${{ !inputs.force_rebuild && !inputs.gemini_live }}
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: |
@@ -127,8 +136,13 @@ jobs:
           if [ "${{ inputs.traffic_analytics }}" = "true" ]; then
             EXTRA_ARGS+=(--traffic-analytics)
           fi
+          MODE=(--frontend-only --release)
+          if [ '${{ inputs.gemini_live }}' = 'true' ]; then
+            ORDER="$(node --input-type=module -e "import { RELEASE_FEATURE_ORDER } from './deploy/build-chat-frontend.mjs'; console.log([...RELEASE_FEATURE_ORDER,'gemini-live-preview'].join(','))")"
+            MODE=(--features "$ORDER")
+          fi
           node deploy/build-chat-frontend.mjs .build/locked-openwebui "$RUNNER_TEMP/chat-frontend-build" \
-            --frontend-only --release "${EXTRA_ARGS[@]}"
+            "${MODE[@]}" "${EXTRA_ARGS[@]}"
 
       - name: Verify the original public build without copying it
         if: ${{ !inputs.traffic_analytics }}
@@ -141,8 +155,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/chat-frontend-deploy"
+          ARGS=()
+          if [ '${{ inputs.gemini_live }}' = 'true' ]; then ARGS+=(--gemini-live); fi
           python deploy/package-chat-frontend-release.py "$RUNNER_TEMP/chat-frontend-build" \
-            "$RUNNER_TEMP/chat-frontend-deploy" "$GITHUB_SHA"
+            "$RUNNER_TEMP/chat-frontend-deploy" "$GITHUB_SHA" "${ARGS[@]}"
 
       - name: Upload the deployment package without publishing it
         if: inputs.traffic_analytics
@@ -169,7 +185,7 @@ jobs:
           retention-days: 14
 
       - name: Cache only the verified public output
-        if: ${{ !inputs.force_rebuild && steps.frontend-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !inputs.gemini_live && !inputs.force_rebuild && steps.frontend-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: |
@@ -184,7 +200,7 @@ jobs:
           ARTIFACT_DIGEST: ${{ steps.bundle.outputs.artifact-digest }}
           DEPLOY_ARTIFACT_ID: ${{ steps.deploy-bundle.outputs.artifact-id }}
         run: |
-          printf 'Chat frontend only\n\n- Commit: `%s`\n- Artifact ID: `%s`\n- Actions artifact SHA-256: `%s`\n- Reused exact build inputs: `%s`\n' \
+          printf 'Chat release bundle\n\n- Commit: `%s`\n- Artifact ID: `%s`\n- Actions artifact SHA-256: `%s`\n- Reused exact build inputs: `%s`\n' \
             "$GITHUB_SHA" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" "$REUSED_PUBLIC_BUNDLE" >> "$GITHUB_STEP_SUMMARY"
           if [ -n "$DEPLOY_ARTIFACT_ID" ]; then
             digest="$(jq -er '.archive_sha256 | select(test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/chat-frontend-deploy/release-receipt.json")"

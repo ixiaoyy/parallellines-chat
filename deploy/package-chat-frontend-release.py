@@ -1,4 +1,4 @@
-"""从已核构建和确切 Git 提交生成 Chat 生产纯前端包，不发布或连接生产。"""
+"""从已核构建和确切 Git 提交生成 Chat 生产发布包，不发布或连接生产。"""
 
 import argparse
 import hashlib
@@ -43,27 +43,38 @@ class Members:
             raise ValueError("frontend_release_member_limit")
 
 
-def package(checkout, build, output, revision):
+def package(checkout, build, output, revision, *, gemini_live=False):
     """源代码取自当前已确认提交；发布包仅包括此轮对应源码和公开构建。"""
     checkout, build, output = (Path(path).resolve(strict=True) for path in (checkout, build, output))
     if not re.fullmatch(r"[a-f0-9]{40}", revision) or subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip() != revision:
         raise ValueError("frontend_release_revision_changed")
     subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=checkout, check=True)
-    name = f"parallellines-chat-frontend-{revision}.tar.gz"
+    flavor = "gemini" if gemini_live else "frontend"
+    name = f"parallellines-chat-{flavor}-{revision}.tar.gz"
     archive = output / name
     receipt = output / "release-receipt.json"
     if archive.exists() or receipt.exists():
         raise ValueError("frontend_release_output_exists")
     # 和现有公开验证走同一入口；线上流量脚本保留。非生产 analytics=false 构建仍可独立使用。
-    subprocess.run(["node", "deploy/build-chat-frontend.mjs", "--verify-public", str(build), "--traffic-analytics"],
-                   cwd=checkout, check=True)
+    verify = ["node", "deploy/build-chat-frontend.mjs", "--verify-public", str(build), "--traffic-analytics"]
+    if gemini_live:
+        verify.append("--gemini-live")
+    subprocess.run(verify, cwd=checkout, check=True)
     public = build / "frontend-build"
     manifest = build / "frontend-build-manifest.json"
     manifest_sha = sha256(manifest)
     files = json.loads(manifest.read_bytes())["files"]
     record = {"schema": 1, "chat_revision": revision, "frontend_manifest_sha256": manifest_sha}
     dockerfile = checkout / "openwebui-profile-overlay/Dockerfile.performance"
+    docker_bytes = dockerfile.read_bytes()
+    runtime = []
+    if gemini_live:
+        overlay = checkout / "openwebui-profile-overlay/gemini-live-preview"
+        record["gemini_overlay_manifest_sha256"] = sha256(overlay / "manifest.json")
+        docker_bytes += b"\n" + (overlay / "Dockerfile.append").read_bytes()
+        runtime = [("context/gemini-live-preview/" + name, (overlay / name).read_bytes())
+                   for name in ("apply.py", "gemini_live.py", "manifest.json")]
     members = Members()
     with tempfile.TemporaryDirectory(prefix="chat-frontend-pack-", dir=output) as scratch:
         source_tar = Path(scratch) / "source.tar"
@@ -79,8 +90,9 @@ def package(checkout, build, output, revision):
             for member, content in (
                 ("release-input-manifest.json", (json.dumps(record, sort_keys=True) + "\n").encode()),
                 ("context/.dockerignore", b"frontend-debug/\n"),
-                ("context/Dockerfile.performance", dockerfile.read_bytes()),
+                ("context/Dockerfile.performance", docker_bytes),
                 ("context/frontend-build-manifest.json", manifest.read_bytes()),
+                *runtime,
             ):
                 members.check(member, len(content))
                 info = tarfile.TarInfo(member)
@@ -114,5 +126,6 @@ if __name__ == "__main__":
     parser.add_argument("build")
     parser.add_argument("output", help="existing empty staging directory")
     parser.add_argument("revision", help="reviewed full Chat commit SHA")
+    parser.add_argument("--gemini-live", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(package(Path(__file__).resolve().parents[1], args.build, args.output, args.revision)))
+    print(json.dumps(package(Path(__file__).resolve().parents[1], args.build, args.output, args.revision, gemini_live=args.gemini_live)))

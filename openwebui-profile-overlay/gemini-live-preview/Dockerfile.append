@@ -1,0 +1,3 @@
+# 仅混合包加入本层；不新增依赖、网络或生产数据卷。
+COPY gemini-live-preview/ /tmp/pl-gemini-live/
+RUN python -B /tmp/pl-gemini-live/apply.py /app --backend-only && rm -r /tmp/pl-gemini-live
