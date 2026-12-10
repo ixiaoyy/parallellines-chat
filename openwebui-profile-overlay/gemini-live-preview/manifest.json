@@ -1,0 +1,34 @@
+{
+  "upstream_version": "0.12.5",
+  "upstream_commit": "f7ac7ee10962ddec0017f5c29b6740d9b9c5faca",
+  "files": {
+    "backend/open_webui/routers/audio/__init__.py": {
+      "before_sha256": "9c1226d2d20fec3b16273a65bd167091bd2ff36f8e45bf89a509c2766f71d783",
+      "after_sha256": "69b5ab7c24a2dced80e517d5d1bbe773a60891bbdf5bf9340e6a897b38f7832f"
+    },
+    "backend/open_webui/utils/audit.py": {
+      "before_sha256": "02db34b7c41a8a7e1b3cbd83f298a77d4c1baccbcda66129046966a41e26946a",
+      "after_sha256": "313e4dfcc0595757dda1322a496f911c358555ba7ab76d03348f53ac7284b9ac"
+    },
+    "src/lib/components/layout/Sidebar.svelte": {
+      "before_sha256": "13917d22817ba1eb889b4b316d5b5745fb7cd164a8ed17b78468e0efb6c713b2",
+      "after_sha256": "36b15e404a234c9b06699b17939e1ad6808f77b1cbc73aedcc6e193e453a155d"
+    },
+    "backend/open_webui/routers/audio/gemini_live.py": {
+      "before_sha256": null,
+      "after_sha256": "3e332a1a9ab9c01d2811f6d6621a93ea8ebeb43a030814200f046234960d2bf4"
+    },
+    "src/lib/utils/gemini-live.ts": {
+      "before_sha256": null,
+      "after_sha256": "69ad667563173d2df005cafa4cc06ac968fe28a15a5937de8c31fd98944de7b9"
+    },
+    "src/routes/(app)/gemini-live/+page.svelte": {
+      "before_sha256": null,
+      "after_sha256": "0ab2d9ef53a6f4f21f3a944c29b918a9145d05ae2bd1b1e0092631fc8e15ecac"
+    },
+    "src/lib/components/layout/Sidebar/GeminiLiveLink.svelte": {
+      "before_sha256": null,
+      "after_sha256": "10a3f022502ae73d1ee19ce9f69ce6ae588903b271dc529c5e5545cb8c75195e"
+    }
+  }
+}
