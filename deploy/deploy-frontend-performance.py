@@ -15,6 +15,24 @@ spec.loader.exec_module(base)
 class FrontendOnlyRelease(base.Release):
     """沿用已有 CAS、私有备份、就绪检查与恢复，仅替换目标 Chat 的 image/build。"""
 
+    def verify_recipe(self, manifest):
+        """旧性能包仍按旧摘要校验；统一构建包绑定全部叠加层及现行流量脚本。"""
+        features = manifest.get('feature_order')
+        if features is None:
+            patch = self.source / 'openwebui-profile-overlay/frontend-performance/frontend-performance.patch'
+            base.check(manifest.get('performance_patch_sha256') == base.digest(patch.read_bytes()), 'frontend_patch_mismatch')
+            return
+        relative = 'openwebui-profile-overlay/frontend-home-startup/manifest.json'
+        expected = json.loads((self.source / relative).read_bytes())['feature_order']
+        base.check(features == expected and manifest.get('preserved_runtime') == ['pyodide/'], 'frontend_release_chain_changed')
+        digests = {name: base.digest((self.source / 'openwebui-profile-overlay' / name / 'manifest.json').read_bytes())
+                   for name in expected}
+        base.check(manifest.get('feature_manifests') == digests, 'frontend_release_manifests_changed')
+        loader = base.digest((self.source / 'openwebui-profile-overlay/traffic-analytics/loader.js').read_bytes())
+        base.check(manifest.get('traffic_analytics_enabled') is True and
+                   manifest.get('traffic_loader_sha256') == loader == manifest['files'].get('static/loader.js') ==
+                   self.s['expected_source'].get('build/static/loader.js'), 'frontend_traffic_loader_changed')
+
     def build(self):
         """使用已打包的公开目录叠加当前镜像 ID；拒绝调试目录、任意 Dockerfile 和不完整清单。"""
         base.check(self.phase == 'chat' and self.s['source_root'] == '/app' and self.s['interpreter'] == 'python',
@@ -33,8 +51,7 @@ class FrontendOnlyRelease(base.Release):
         base.check(base.digest(manifest_bytes) == self.s['frontend_manifest_sha256'], 'frontend_manifest_changed')
         manifest = json.loads(manifest_bytes)
         base.check(manifest.get('upstream_commit') == 'f7ac7ee10962ddec0017f5c29b6740d9b9c5faca', 'frontend_upstream_changed')
-        patch = self.source / 'openwebui-profile-overlay/frontend-performance/frontend-performance.patch'
-        base.check(manifest.get('performance_patch_sha256') == base.digest(patch.read_bytes()), 'frontend_patch_mismatch')
+        self.verify_recipe(manifest)
         expected = manifest.get('files', {})
         base.check(expected and 'index.html' in expected and all(
             not name.endswith('.map') and not name.startswith('pyodide/') for name in expected), 'public_frontend_manifest_required')

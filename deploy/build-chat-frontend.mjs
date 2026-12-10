@@ -23,7 +23,8 @@ export const DEFAULT_FEATURE_ORDER = Object.freeze([
 	'frontend-chat-rooms'
 ]);
 export const RELEASE_FEATURE_ORDER = Object.freeze([
-	...DEFAULT_FEATURE_ORDER, 'frontend-chat-error-guidance', 'frontend-model-capabilities', 'frontend-config-preload'
+	...DEFAULT_FEATURE_ORDER, 'frontend-chat-error-guidance', 'frontend-model-capabilities',
+	'frontend-config-preload', 'frontend-home-startup'
 ]);
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');

@@ -1,0 +1,40 @@
+{
+  "upstream_version": "0.12.5",
+  "upstream_commit": "f7ac7ee10962ddec0017f5c29b6740d9b9c5faca",
+  "feature_order": [
+    "frontend-performance",
+    "frontend-bootstrap",
+    "frontend-auth-recovery",
+    "frontend-silent-recovery",
+    "unified-login",
+    "personal-connections",
+    "frontend-i18n",
+    "frontend-chat-rooms",
+    "frontend-chat-error-guidance",
+    "frontend-model-capabilities",
+    "frontend-config-preload",
+    "frontend-home-startup"
+  ],
+  "files": {
+    "src/routes/(app)/+layout.svelte": {
+      "before_sha256": "79c61da54e9e9478431196f3fd48785b25e970b40c984773a87e6017f0e5764d",
+      "after_sha256": "f5292eab7fb8606e4bb9930d114c75eba91ea4e6e09f754b8da0d78e76cb80d7"
+    },
+    "src/routes/(app)/+page.svelte": {
+      "before_sha256": "93004a9563cead4c14d04367932ceaccd31c5d0e3d21c2f7918c0a12c4ee32ab",
+      "after_sha256": "03fce2bfbb716cb85a0489dabb6dc129f56d1996951f0a82779d6813428aaef2"
+    },
+    "src/lib/components/chat/Chat.svelte": {
+      "before_sha256": "1fa6a339219463db696fddd2d252a5531e780982bec9ec97858fb941ae01d555",
+      "after_sha256": "81dd99e8f1df425b99f3a5c3447169fe54169c253f133c5f390051e2c5c2010c"
+    },
+    "src/lib/components/chat/Placeholder.svelte": {
+      "before_sha256": "99d248aea0082eaab52bb97aaf760e5fc109982a5cfd2f9821034cfbd1e8dc7a",
+      "after_sha256": "fe24498ecd55b4cedad681ac2e67644d0bc9406e2dc683f5143f4d4eb35cdb1c"
+    },
+    "src/lib/components/chat/MessageInput.svelte": {
+      "before_sha256": "8fbb79dc0d40e617667b158496cfbde09c579990a4b492b1eedcf6589eccf256",
+      "after_sha256": "5cea8e55648eb06ad4a3a24810d13d0e023d19857ea8968d4a86bb204fd83f40"
+    }
+  }
+}
