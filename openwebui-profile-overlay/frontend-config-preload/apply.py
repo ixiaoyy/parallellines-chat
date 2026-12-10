@@ -1,4 +1,4 @@
-"""让首次配置请求与 Svelte 模块下载重叠，保留原请求与登录后的重新读取。"""
+"""先并行读取首个配置，让游客在完整 Chat 初始化前可以登录。"""
 import argparse
 import hashlib
 import json
@@ -6,28 +6,78 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 APP = "src/app.html"
+API = "src/lib/apis/index.ts"
 ANCHOR = b'\t\t<meta name="robots" content="noindex,nofollow" />\n'
 PRELOAD = (
     b'\t\t<link rel="preload" href="/api/config" as="fetch" '
     b'crossorigin="use-credentials">\n'
 )
+GUEST_STYLE = b'''\t\t<style>
+\t\t\t.pl-guest-login { position: absolute; inset-block-start: 14px; inset-inline-end: 24px;
+\t\t\t\tdisplay: inline-grid; place-items: center; min-inline-size: 64px; min-block-size: 44px;
+\t\t\t\tpadding-inline: 12px; border: 1px solid currentColor; border-radius: 10px;
+\t\t\t\tbackground: Canvas; color: CanvasText; font: 600 14px system-ui, sans-serif; text-decoration: none; }
+\t\t\t.pl-guest-login:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+\t\t</style>
+'''
+CONFIG_BEFORE = b"""export const getBackendConfig = async (signal?: AbortSignal) => {
+\tlet error = null;
+
+\tconst res = await fetch(`${WEBUI_BASE_URL}/api/config`, {"""
+CONFIG_AFTER = """export const getBackendConfig = async (signal?: AbortSignal) => {
+\tlet error = null;
+\tconst url = `${WEBUI_BASE_URL}/api/config`;
+\tconst browser = typeof window === 'undefined' ? null : window as Window & { __plChatInitialConfig?: Promise<Response> };
+\tlet initial: Promise<Response> | undefined;
+\t// 只接手同源首次请求一次；重试、登录后读取和运行时其它 API 仍走原来的 fetch。
+\tif (browser?.__plChatInitialConfig && new URL(url, browser.location.href).href === `${browser.location.origin}/api/config`) {
+\t\tinitial = browser.__plChatInitialConfig;
+\t\tdelete browser.__plChatInitialConfig;
+\t}
+\tconst res = await (initial ?? fetch(url, {""".encode()
+CONFIG_CLOSE = b"\n\t})\n\t\t.then(async (res) => {"
+
+
+def once(source, before, after):
+    if source.count(before) != 1:
+        raise ValueError("config_preload_source_drift")
+    return source.replace(before, after, 1)
+
+
+def transform(relative, source):
+    if relative == APP:
+        result = once(source, ANCHOR, ANCHOR + PRELOAD + GUEST_STYLE)
+        script = (HERE / "guest-entry.js").read_bytes().replace(b"\r\n", b"\n").rstrip()
+        return once(result, b"\t</body>", b"\t\t<script>\n" + script + b"\n\t\t</script>\n\t</body>")
+    prefix, match, body = source.partition(CONFIG_BEFORE)
+    if not match or body.count(CONFIG_BEFORE):
+        raise ValueError("config_preload_source_drift")
+    options, match, rest = body.partition(CONFIG_CLOSE)
+    if not match:
+        raise ValueError("config_preload_source_drift")
+    return (prefix + CONFIG_AFTER + options + b"\n\t}))\n\t\t.then(async (res) => {"
+            b"\n\t\t\tif (signal?.aborted) throw signal.reason;" + rest)
 
 
 def apply(root, check=False):
-    """只在锁定的同源 Chat HTML 中添加浏览器预取提示；不缓存响应。"""
+    """核对同批次 HTML 与 API 接线；不跨页面或跨账号缓存配置。"""
     root = Path(root).resolve(strict=True)
-    target = root / APP
-    if target.is_symlink() or not target.resolve().is_relative_to(root):
-        raise ValueError("config_preload_invalid_app_path")
-    expected = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["files"][APP]
-    source = target.read_bytes()
-    if hashlib.sha256(source).hexdigest() != expected["before_sha256"] or source.count(ANCHOR) != 1:
-        raise ValueError("config_preload_source_drift")
-    result = source.replace(ANCHOR, ANCHOR + PRELOAD, 1)
-    if hashlib.sha256(result).hexdigest() != expected["after_sha256"]:
-        raise ValueError("config_preload_result_drift")
+    expected = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["files"]
+    pending = {}
+    for relative in (APP, API):
+        target = root / relative
+        if target.is_symlink() or not target.resolve().is_relative_to(root):
+            raise ValueError("config_preload_invalid_app_path")
+        source = target.read_bytes()
+        if hashlib.sha256(source).hexdigest() != expected[relative]["before_sha256"]:
+            raise ValueError(f"config_preload_source_drift:{relative}")
+        result = transform(relative, source)
+        if hashlib.sha256(result).hexdigest() != expected[relative]["after_sha256"]:
+            raise ValueError(f"config_preload_result_drift:{relative}")
+        pending[target] = result
     if not check:
-        target.write_bytes(result)
+        for target, result in pending.items():
+            target.write_bytes(result)
 
 
 if __name__ == "__main__":
