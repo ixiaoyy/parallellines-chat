@@ -207,3 +207,42 @@ jobs:
             printf '\n- Deployment artifact ID: `%s`\n- Deployable tar.gz SHA-256: `%s`\n' \
               "$DEPLOY_ARTIFACT_ID" "$digest" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  publish-approved-gemini:
+    if: github.repository == 'ixiaoyy/parallellines-chat' && github.ref == 'refs/heads/ops/chat-gemini-publish-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REVISION: e2a875345ed135f2e4a698dc791edcf7ddfa969a
+      ARCHIVE_DIGEST: 7a29d8dc385617fe5ca141145f3ad2824eb2a27c75229d84e2272724293eacb6
+      BUILD_RUN: '48515242865'
+    steps:
+      - name: Publish only the previously verified Gemini artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="chat-gemini-$REVISION"
+          ASSET="parallellines-chat-gemini-$REVISION.tar.gz"
+          mkdir "$RUNNER_TEMP/gemini-approved"
+          cd "$RUNNER_TEMP/gemini-approved"
+          build=$(gh run view "$BUILD_RUN" -R "$GITHUB_REPOSITORY" --json headSha,conclusion,attempt)
+          jq -e --arg revision "$REVISION" '.headSha == $revision and .conclusion == "success"' <<< "$build" >/dev/null
+          attempt=$(jq -er '.attempt' <<< "$build")
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n "chat-frontend-deploy-$REVISION-$BUILD_RUN-$attempt"
+          test "$(sha256sum "$ASSET" | cut -d ' ' -f1)" = "$ARCHIVE_DIGEST"
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30")
+          id=$(jq -er --arg tag "$TAG" --arg revision "$REVISION" '.[] | select(.tag_name == $tag and .target_commitish == $revision) | .id' <<< "$releases")
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")
+          if jq -e '.draft and (.assets | length == 0)' <<< "$current" >/dev/null; then
+            gh release upload "$TAG" "$ASSET" -R "$GITHUB_REPOSITORY"
+          fi
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")
+          jq -e --arg name "$ASSET" --arg digest "sha256:$ARCHIVE_DIGEST" '(.assets | length) == 1 and .assets[0].name == $name and .assets[0].digest == $digest and .assets[0].state == "uploaded"' <<< "$current" >/dev/null
+          if jq -e '.draft' <<< "$current" >/dev/null; then
+            gh release edit "$TAG" --draft=false --latest=false -R "$GITHUB_REPOSITORY"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{html_url,assets:[.assets[]|{name,digest}]}'
