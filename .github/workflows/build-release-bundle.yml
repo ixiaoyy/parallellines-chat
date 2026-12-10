@@ -139,7 +139,7 @@ jobs:
           MODE=(--frontend-only --release)
           if [ '${{ inputs.gemini_live }}' = 'true' ]; then
             ORDER="$(node --input-type=module -e "import { RELEASE_FEATURE_ORDER } from './deploy/build-chat-frontend.mjs'; console.log([...RELEASE_FEATURE_ORDER,'gemini-live-preview'].join(','))")"
-            MODE=(--features "$ORDER")
+            MODE=(--frontend-only --features "$ORDER")
           fi
           node deploy/build-chat-frontend.mjs .build/locked-openwebui "$RUNNER_TEMP/chat-frontend-build" \
             "${MODE[@]}" "${EXTRA_ARGS[@]}"

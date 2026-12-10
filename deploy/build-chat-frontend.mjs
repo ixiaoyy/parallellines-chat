@@ -37,7 +37,7 @@ export const RELEASE_FEATURE_ORDER = Object.freeze(releaseRecipe.feature_order);
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const SINGLE_APPLY = new Set(['frontend-performance', 'frontend-bootstrap', 'frontend-silent-recovery']);
-const MIXED_OVERLAYS = new Set(['unified-login', 'personal-connections']);
+const MIXED_OVERLAYS = new Set(['unified-login', 'personal-connections', 'gemini-live-preview']);
 const isBackend = (relative) => relative.startsWith('backend/');
 const publicMetadata = (featureOrder, hashes, trafficLoaderSha = null) => ({
 	upstream_commit: UPSTREAM_COMMIT,
