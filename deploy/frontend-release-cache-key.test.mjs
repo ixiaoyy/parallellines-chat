@@ -25,6 +25,7 @@ test('exact-input key reuses unrelated edits but separates recipe, layout and an
   for (const input of [
     '.github/workflows/build-release-bundle.yml', 'deploy/build-chat-frontend.mjs',
     'deploy/frontend-build-artifacts.mjs', 'deploy/frontend-release-cache-key.mjs',
+    'deploy/frontend-release-recipe.json',
     'openwebui-profile-overlay/feature/apply.py', 'upstream.lock.json'
   ]) set(input, 'first');
   const baseline = commit('build');
@@ -46,6 +47,9 @@ test('exact-input key reuses unrelated edits but separates recipe, layout and an
   set('.github/workflows/build-release-bundle.yml', 'updated');
   const workflow = commit('build recipe');
   assert.notEqual(key(lock), key(workflow));
+  set('deploy/frontend-release-recipe.json', 'different release order');
+  const recipe = commit('release recipe changed');
+  assert.notEqual(key(workflow), key(recipe));
 
   assert.throws(() => key('--not-a-ref'), /invalid_frontend_cache_inputs/);
   assert.throws(() => key(baseline, 'false'), /invalid_frontend_cache_inputs/);

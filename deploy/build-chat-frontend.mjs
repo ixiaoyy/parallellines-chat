@@ -22,10 +22,18 @@ export const DEFAULT_FEATURE_ORDER = Object.freeze([
 	'frontend-i18n',
 	'frontend-chat-rooms'
 ]);
-export const RELEASE_FEATURE_ORDER = Object.freeze([
-	...DEFAULT_FEATURE_ORDER, 'frontend-chat-error-guidance', 'frontend-model-capabilities',
-	'frontend-config-preload', 'frontend-home-startup'
-]);
+// 构建、对应源码制品、生产纯前端消费端都以同一发布配方为准。
+const releaseRecipe = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'deploy/frontend-release-recipe.json'), 'utf8'));
+if (releaseRecipe.schema !== 1 || releaseRecipe.upstream_commit !== UPSTREAM_COMMIT ||
+	JSON.stringify(releaseRecipe.preserved_runtime) !== '["pyodide/"]' ||
+	!/^[a-f0-9]{64}$/.test(releaseRecipe.backend_contract_sha256) ||
+	!Array.isArray(releaseRecipe.feature_order) ||
+	DEFAULT_FEATURE_ORDER.some((name, i) => releaseRecipe.feature_order[i] !== name) ||
+	new Set(releaseRecipe.feature_order).size !== releaseRecipe.feature_order.length ||
+	releaseRecipe.feature_order.some(name => !/^[a-z0-9-]+$/.test(name))) {
+	throw new Error('invalid_frontend_release_recipe');
+}
+export const RELEASE_FEATURE_ORDER = Object.freeze(releaseRecipe.feature_order);
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const SINGLE_APPLY = new Set(['frontend-performance', 'frontend-bootstrap', 'frontend-silent-recovery']);
@@ -35,7 +43,7 @@ const publicMetadata = (featureOrder, hashes, trafficLoaderSha = null) => ({
 	upstream_commit: UPSTREAM_COMMIT,
 	feature_order: featureOrder,
 	feature_manifests: hashes,
-	preserved_runtime: ['pyodide/'],
+	preserved_runtime: releaseRecipe.preserved_runtime,
 	...(trafficLoaderSha
 		? { traffic_analytics_enabled: true, traffic_loader_sha256: trafficLoaderSha }
 		: {})
@@ -216,6 +224,18 @@ export function loadOverlaySpecs(repositoryRoot, featureOrder, fromFeature = nul
 		}
 	}
 
+	// 纯前端发布允许追加浏览器补丁，但不能把新的后端前置悄悄带进同一发布配方。
+	if (JSON.stringify(featureOrder) === JSON.stringify(RELEASE_FEATURE_ORDER)) {
+		const backend = featureOrder.flatMap(name => {
+			const layer = manifests[name];
+			const paths = Object.fromEntries(Object.entries(layer.files ?? {}).filter(([relative]) => relative.startsWith('backend/')));
+			for (const [relative, pair] of Object.entries(layer.backend ?? {})) paths['backend/open_webui/' + relative] = pair;
+			return Object.keys(paths).sort().map(relative => [name, relative, paths[relative].before_sha256, paths[relative].after_sha256]);
+		});
+		if (sha256(JSON.stringify(backend)) !== releaseRecipe.backend_contract_sha256) {
+			throw new Error('frontend_release_backend_contract_changed');
+		}
+	}
 	return { expected, baseline, hashes, manifests, firstApplyIndex };
 }
 

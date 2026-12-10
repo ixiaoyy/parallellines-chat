@@ -61,7 +61,7 @@ jobs:
           key: ${{ steps.inputs.outputs.key }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        if: steps.frontend-cache.outputs.cache-hit != 'true'
+        if: steps.frontend-cache.outputs.cache-hit != 'true' || inputs.traffic_analytics
         with:
           python-version: '3.12'
 
@@ -131,13 +131,29 @@ jobs:
             --frontend-only --release "${EXTRA_ARGS[@]}"
 
       - name: Verify the original public build without copying it
+        if: ${{ !inputs.traffic_analytics }}
         run: |
           set -euo pipefail
-          EXTRA_ARGS=()
-          if [ "${{ inputs.traffic_analytics }}" = "true" ]; then
-            EXTRA_ARGS+=(--traffic-analytics)
-          fi
-          node deploy/build-chat-frontend.mjs --verify-public "$RUNNER_TEMP/chat-frontend-build" "${EXTRA_ARGS[@]}"
+          node deploy/build-chat-frontend.mjs --verify-public "$RUNNER_TEMP/chat-frontend-build"
+
+      - name: Verify and package the Chat-only production artifact
+        if: inputs.traffic_analytics
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/chat-frontend-deploy"
+          python deploy/package-chat-frontend-release.py "$RUNNER_TEMP/chat-frontend-build" \
+            "$RUNNER_TEMP/chat-frontend-deploy" "$GITHUB_SHA"
+
+      - name: Upload the deployment package without publishing it
+        if: inputs.traffic_analytics
+        id: deploy-bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chat-frontend-deploy-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/chat-frontend-deploy/
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload the verified bundle as an Actions artifact
         id: bundle
@@ -166,6 +182,12 @@ jobs:
           ARTIFACT_ID: ${{ steps.bundle.outputs.artifact-id }}
           REUSED_PUBLIC_BUNDLE: ${{ steps.frontend-cache.outputs.cache-hit == 'true' }}
           ARTIFACT_DIGEST: ${{ steps.bundle.outputs.artifact-digest }}
+          DEPLOY_ARTIFACT_ID: ${{ steps.deploy-bundle.outputs.artifact-id }}
         run: |
           printf 'Chat frontend only\n\n- Commit: `%s`\n- Artifact ID: `%s`\n- Actions artifact SHA-256: `%s`\n- Reused exact build inputs: `%s`\n' \
             "$GITHUB_SHA" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" "$REUSED_PUBLIC_BUNDLE" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$DEPLOY_ARTIFACT_ID" ]; then
+            digest="$(jq -er '.archive_sha256 | select(test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/chat-frontend-deploy/release-receipt.json")"
+            printf '\n- Deployment artifact ID: `%s`\n- Deployable tar.gz SHA-256: `%s`\n' \
+              "$DEPLOY_ARTIFACT_ID" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          fi

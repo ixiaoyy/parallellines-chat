@@ -49,8 +49,11 @@ test('parseCliArgs enforces argument safety rules', () => {
 
 test('release option selects the complete release chain without changing the legacy default', () => {
 	const summary = runUnifiedFrontendBuild(['--release', '--dry-run'], REPO_ROOT);
+	const recipe = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'deploy/frontend-release-recipe.json'), 'utf8'));
+	assert.deepEqual(summary.feature_order, recipe.feature_order);
 	assert.deepEqual(summary.feature_order, RELEASE_FEATURE_ORDER);
-	assert.equal(summary.manifest_count, 11);
+	assert.equal(summary.manifest_count, recipe.feature_order.length);
+	assert.deepEqual(summary.feature_order.slice(0, DEFAULT_FEATURE_ORDER.length), DEFAULT_FEATURE_ORDER);
 	for (const override of [['--features', 'frontend-i18n'], ['--extend', 'frontend-i18n'],
 		['--from-feature', 'frontend-i18n'], ['--prepared']]) {
 		assert.throws(() => parseCliArgs(['--release', '--dry-run', ...override]), /release_chain_cannot_be_overridden/);

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 spec = importlib.util.spec_from_file_location('frontend_profile_release', Path(__file__).with_name('deploy-profile-sync.py'))
@@ -22,12 +23,31 @@ class FrontendOnlyRelease(base.Release):
             patch = self.source / 'openwebui-profile-overlay/frontend-performance/frontend-performance.patch'
             base.check(manifest.get('performance_patch_sha256') == base.digest(patch.read_bytes()), 'frontend_patch_mismatch')
             return
-        relative = 'openwebui-profile-overlay/frontend-home-startup/manifest.json'
-        expected = json.loads((self.source / relative).read_bytes())['feature_order']
-        base.check(features == expected and manifest.get('preserved_runtime') == ['pyodide/'], 'frontend_release_chain_changed')
-        digests = {name: base.digest((self.source / 'openwebui-profile-overlay' / name / 'manifest.json').read_bytes())
-                   for name in expected}
+        recipe = json.loads((self.source / 'deploy/frontend-release-recipe.json').read_bytes())
+        expected = recipe.get('feature_order')
+        base.check(recipe.get('schema') == 1 and recipe.get('upstream_commit') == manifest['upstream_commit'] and
+                   isinstance(expected, list) and 0 < len(expected) <= 64 and
+                   all(isinstance(name, str) and re.fullmatch(r'[a-z0-9-]+', name) for name in expected) and
+                   len(set(expected)) == len(expected) and features == expected and
+                   recipe.get('preserved_runtime') == manifest.get('preserved_runtime') == ['pyodide/'],
+                   'frontend_release_chain_changed')
+        digests = {}
+        backend = []
+        for index, name in enumerate(expected):
+            raw = (self.source / 'openwebui-profile-overlay' / name / 'manifest.json').read_bytes()
+            layer = json.loads(raw)
+            base.check(layer.get('upstream_commit') == recipe['upstream_commit'] and
+                       layer.get('feature_order', expected[:index + 1]) == expected[:index + 1],
+                       'frontend_layer_contract_changed')
+            digests[name] = base.digest(raw)
+            paths = {p: v for p, v in layer.get('files', {}).items() if p.startswith('backend/')}
+            paths.update({'backend/open_webui/' + p: v for p, v in layer.get('backend', {}).items()})
+            backend.extend([name, p, pair['before_sha256'], pair['after_sha256']]
+                           for p, pair in sorted(paths.items()))
         base.check(manifest.get('feature_manifests') == digests, 'frontend_release_manifests_changed')
+        base.check(recipe.get('backend_contract_sha256') ==
+                   base.digest(json.dumps(backend, separators=(',', ':'), ensure_ascii=False).encode()),
+                   'frontend_release_backend_contract_changed')
         loader = base.digest((self.source / 'openwebui-profile-overlay/traffic-analytics/loader.js').read_bytes())
         base.check(manifest.get('traffic_analytics_enabled') is True and
                    manifest.get('traffic_loader_sha256') == loader == manifest['files'].get('static/loader.js') ==

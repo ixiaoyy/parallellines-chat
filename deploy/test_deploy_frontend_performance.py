@@ -1,10 +1,13 @@
 """仅验证新前端发布器的局部更新/公开输入合同；不运行 Docker、网络或业务测试。"""
 import copy
+from contextlib import nullcontext
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location('frontend_only_release', Path(__file__).with_name('deploy-frontend-performance.py'))
 module = importlib.util.module_from_spec(spec)
@@ -82,5 +85,108 @@ class FrontendOnlyTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError): release.build()
                 self.assertEqual(release.commands, [])
 
+    def test_unified_recipe_accepts_a_new_reviewed_tail_and_preserves_traffic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            release, context = self.candidate(Path(directory))
+            version = 'f7ac7ee10962ddec0017f5c29b6740d9b9c5faca'
+            names = ['frontend-home-startup', 'frontend-next']
+            recipe = release.source / 'deploy/frontend-release-recipe.json'
+            recipe.parent.mkdir()
+            recipe.write_text(json.dumps({'schema': 1, 'upstream_commit': version,
+                                          'feature_order': names, 'preserved_runtime': ['pyodide/'],
+                                          'backend_contract_sha256': module.base.digest(b'[]')}))
+            loader = release.source / 'openwebui-profile-overlay/traffic-analytics/loader.js'
+            loader.parent.mkdir()
+            loader.write_bytes(b'unchanged online loader')
+            out_loader = context / 'frontend-build/static/loader.js'
+            out_loader.parent.mkdir()
+            out_loader.write_bytes(loader.read_bytes())
+            release.s['expected_source']['build/static/loader.js'] = module.base.digest(loader.read_bytes())
+            features = {}
+            for index, name in enumerate(names):
+                layer = release.source / 'openwebui-profile-overlay' / name / 'manifest.json'
+                layer.parent.mkdir()
+                layer.write_text(json.dumps({'upstream_commit': version, 'feature_order': names[:index + 1]}))
+                features[name] = module.base.digest(layer.read_bytes())
+            path = context / 'frontend-build-manifest.json'
+            manifest = json.loads(path.read_bytes())
+            manifest.pop('performance_patch_sha256')
+            traffic = module.base.digest(loader.read_bytes())
+            manifest['files']['static/loader.js'] = traffic
+            manifest.update(feature_order=names, feature_manifests=features, preserved_runtime=['pyodide/'],
+                            traffic_analytics_enabled=True, traffic_loader_sha256=traffic)
+            path.write_text(json.dumps(manifest))
+            release.s['frontend_manifest_sha256'] = module.base.digest(path.read_bytes())
+            release.build()
+            release.commands.clear()
+            layer = release.source / 'openwebui-profile-overlay/frontend-next/manifest.json'
+            changed = json.loads(layer.read_bytes())
+            changed['backend'] = {'main.py': {'before_sha256': 'a' * 64, 'after_sha256': 'b' * 64}}
+            layer.write_text(json.dumps(changed))
+            manifest['feature_manifests']['frontend-next'] = module.base.digest(layer.read_bytes())
+            path.write_text(json.dumps(manifest))
+            release.s['frontend_manifest_sha256'] = module.base.digest(path.read_bytes())
+            with self.assertRaisesRegex(RuntimeError, 'frontend_release_backend_contract_changed'):
+                release.build()
+            layer.write_text(json.dumps({'upstream_commit': version, 'feature_order': names}))
+            manifest['feature_manifests']['frontend-next'] = module.base.digest(layer.read_bytes())
+            path.write_text(json.dumps(manifest))
+            release.s['frontend_manifest_sha256'] = module.base.digest(path.read_bytes())
+            release.s['expected_source']['build/static/loader.js'] = 'changed'
+            with self.assertRaisesRegex(RuntimeError, 'frontend_traffic_loader_changed'):
+                release.build()
+            self.assertEqual(release.commands, [])
+
+    def test_activation_can_roll_back_when_the_post_switch_public_gate_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release, context = self.candidate(root)
+            release.s.update(service='openwebui')
+            release.compose_file = root / 'compose.yaml'
+            original = ("services:\n  openwebui:\n    image: chat:live\n    environment:\n      KEEP: original\n"
+                        "  other:\n    image: other:unchanged\n")
+            release.compose_file.write_text(original, encoding='utf-8', newline='\n')
+            release.receipts = root / 'receipts'
+            release.stage = 'preflight'
+            new_id = 'sha256:' + '2' * 64
+            old_id = release.s['expected_image_id']
+            live = [old_id]
+            calls = []
+
+            def compose(*argv):
+                calls.append(argv)
+                if argv[0] == 'up':
+                    view = module.base.utils.load_yaml(release.compose_file.read_text())
+                    live[0] = new_id if view['services']['openwebui']['image'] == 'chat:frontend-new' else old_id
+
+            def healthy():
+                if release.stage == 'health':
+                    raise RuntimeError('frontend_public_readiness_failed')
+                return {'healthy': True}
+
+            release.image_id = lambda: live[0]
+            release.source_hashes = lambda *_: release.s['expected_source']
+            release.compose = compose
+            release.healthy = healthy
+            release.run = lambda *_args, **_kwargs: '/data'
+            check = module.base.check
+            # Windows 临时目录不实现 POSIX 0700；仅在夹具里替代该断言，生产入口仍检查权限。
+            fixture_check = lambda condition, reason: check(condition or
+                (os.name == 'nt' and reason == 'unsafe_receipt_directory'), reason)
+            with (
+                mock.patch.object(release, 'build', return_value=(context, new_id)),
+                mock.patch.object(module.base.utils, '_linux_lock', lambda _stream: nullcontext()),
+                mock.patch.object(module.base, 'check', side_effect=fixture_check),
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'activation_failed'):
+                    release.deploy()
+            restored = release.compose_file.read_text()
+            self.assertEqual(module.base.utils.load_yaml(restored), module.base.utils.load_yaml(original))
+            self.assertTrue(restored.endswith('  other:\n    image: other:unchanged\n'))
+            self.assertEqual(live[0], old_id)
+            self.assertEqual([args[-1] for args in calls if args[0] == 'up'], ['openwebui', 'openwebui'])
+            receipt = json.loads((release.run_dir / 'receipt.json').read_text())
+            self.assertFalse(receipt['success'])
+            self.assertTrue(receipt['rollback_healthy'])
 
 if __name__ == '__main__': unittest.main()

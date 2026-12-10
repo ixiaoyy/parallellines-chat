@@ -9,6 +9,7 @@ const BUILD_INPUTS = Object.freeze([
   'deploy/build-chat-frontend.mjs',
   'deploy/frontend-build-artifacts.mjs',
   'deploy/frontend-release-cache-key.mjs',
+  'deploy/frontend-release-recipe.json',
   'openwebui-profile-overlay',
   'upstream.lock.json',
 ]);
