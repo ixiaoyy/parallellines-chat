@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAT_BASE, MODEL_IDS, RELAY_BASE, configureModelAccess } from './configure-model-access.mjs';
+import { CHAT_BASE, RELAY_BASE, configureModelAccess } from './configure-model-access.mjs';
 
+const MODEL_IDS = ['platform-v1', 'platform-v2', 'platform-v3'];
 const clone = value => structuredClone(value);
 const grant = { principal_type: 'user', principal_id: '*', permission: 'read' };
 function fixture() {
@@ -21,7 +22,7 @@ function fixture() {
   };
 }
 
-function fakeFetch(state, failAt) {
+function fakeFetch(state, failAt, allowedIds = MODEL_IDS) {
   const postToGet = { '/openai/config/update': '/openai/config', '/api/v1/configs/connections': '/api/v1/configs/connections', '/api/v1/configs/models': '/api/v1/configs/models', '/api/v1/tasks/config/update': '/api/v1/tasks/config', '/api/v1/images/config/update': '/api/v1/images/config' };
   return async (url, options) => {
     assert.equal(new URL(url).origin, CHAT_BASE);
@@ -32,7 +33,7 @@ function fakeFetch(state, failAt) {
     if (failAt === `${options.method} ${path}`) throw new Error('DO-NOT-LEAK ephemeral-test-token fullconfig');
     if (options.method === 'GET' && path.startsWith('/api/v1/models/model?id=')) {
       const id = new URL(url).searchParams.get('id');
-      assert.ok(MODEL_IDS.includes(id));
+      assert.ok(allowedIds.includes(id));
       return state.models.has(id) ? Response.json(clone(state.models.get(id))) : Response.json({}, { status: 404 });
     }
     if (options.method === 'POST' && path === '/api/v1/models/model/access/update') {
@@ -49,9 +50,10 @@ function fakeFetch(state, failAt) {
     assert.fail(`Unexpected endpoint ${options.method} ${path}`);
   };
 }
-const input = () => ({ adminBearer: 'ephemeral-test-token' });
+const gatewayPolicy = (models = MODEL_IDS, defaultModel = models[0]) => ({ kind: 'pingx.platform-chat-oauth.v1', relayBase: RELAY_BASE, models: [...models], defaultModel });
+const input = () => ({ adminBearer: 'ephemeral-test-token', gatewayPolicy: gatewayPolicy() });
 
-test('preserves config and existing grants, enables only approved connection last, rerun writes nothing', async () => {
+test('preserves config and grants, enables only the policy model connection last, rerun writes nothing', async () => {
   const state = fixture();
   const privateGrant = { id: 'old-id', principal_type: 'group', principal_id: 'existing-group', permission: 'read' };
   state.models.set(MODEL_IDS[0], { id: MODEL_IDS[0], base_model_id: null, is_active: true, name: 'Preserved name', params: { temperature: 0.4 }, meta: { description: 'preserved' }, user_id: 'owner', access_grants: [privateGrant] });
@@ -62,7 +64,7 @@ test('preserves config and existing grants, enables only approved connection las
   assert.deepEqual(state.configs['/api/v1/configs/models'].DEFAULT_MODEL_PARAMS, before['/api/v1/configs/models'].DEFAULT_MODEL_PARAMS);
   assert.equal(state.configs['/api/v1/configs/connections'].ENABLE_DIRECT_INTEGRATIONS, true);
   assert.equal(state.configs['/api/v1/tasks/config'].TASK_MODEL, 'preserve-local');
-  assert.equal(state.configs['/api/v1/tasks/config'].TASK_MODEL_EXTERNAL, 'gpt-6-luna');
+  assert.equal(state.configs['/api/v1/tasks/config'].TASK_MODEL_EXTERNAL, MODEL_IDS[0]);
   assert.deepEqual(state.configs['/api/v1/images/config'].IMAGES_OPENAI_API_PARAMS, { quality: 'preserve' });
   assert.equal(state.models.get(MODEL_IDS[0]).name, 'Preserved name');
   assert.equal(state.models.get(MODEL_IDS[0]).access_grants.length, 2);
@@ -158,15 +160,15 @@ function enabledConnectionFixture() {
   return state;
 }
 
-test('responses-only mode changes only the enabled trusted connection protocol for all three models', async () => {
+test('responses-only mode changes only the enabled trusted connection protocol without a policy', async () => {
   const state = enabledConnectionFixture();
   const before = clone(state.configs);
-  const result = await configureModelAccess({ ...input(), mode: 'responses-only' }, { fetchImpl: fakeFetch(state) });
+  const result = await configureModelAccess({ adminBearer: input().adminBearer, mode: 'responses-only' }, { fetchImpl: fakeFetch(state) });
   const expected = clone(before);
   expected['/openai/config'].OPENAI_API_CONFIGS['0'].api_type = 'responses';
   assert.deepEqual(state.configs, expected);
   assert.deepEqual(state.calls.map(({ method, path }) => `${method} ${path}`), ['GET /openai/config', 'POST /openai/config/update', 'GET /openai/config']);
-  assert.deepEqual(result.models, MODEL_IDS);
+  assert.equal(result.models, undefined);
   assert.equal(result.apiType, 'responses');
   assert.equal(result.changed, true);
   assert.equal(result.noModelCalls, true);
@@ -235,4 +237,39 @@ test('responses-only reports uncertain writes and mismatched readback without cr
     }
     return response;
   } }), error => error.receipt.failedStep === 'openai.verify' && error.receipt.partialOrUncertain === true);
+});
+
+
+test('gateway removal and rename configures only current models and keeps catalog discovery native', async () => {
+  const state = fixture();
+  await configureModelAccess(input(), { fetchImpl: fakeFetch(state) });
+  const oldAcl = clone(state.models.get(MODEL_IDS[0]));
+  const next = [MODEL_IDS[1], 'platform-renamed'];
+  state.calls.length = 0;
+  const report = await configureModelAccess({ ...input(), gatewayPolicy: gatewayPolicy(next, next[1]) }, { fetchImpl: fakeFetch(state, undefined, next) });
+  assert.deepEqual(report.models, next);
+  assert.deepEqual(state.configs['/openai/config'].OPENAI_API_CONFIGS['0'].model_ids, []);
+  assert.equal(state.configs['/api/v1/configs/models'].DEFAULT_MODELS, next[1]);
+  assert.equal(state.configs['/api/v1/tasks/config'].TASK_MODEL_EXTERNAL, next[1]);
+  assert.deepEqual(state.models.get(MODEL_IDS[0]), oldAcl);
+  assert.equal(state.calls.some(({ path, body }) => path.endsWith(MODEL_IDS[0]) || body?.id === MODEL_IDS[0]), false);
+});
+
+test('missing, incompatible, invalid or stale-default policy fails before contacting Chat', async () => {
+  for (const policy of [
+    undefined, null, { ...gatewayPolicy(), kind: 'workspace-only' },
+    { ...gatewayPolicy(), relayBase: 'https://not-the-gateway.example/v1' },
+    { ...gatewayPolicy(), defaultModel: 'no-longer-available' },
+    { ...gatewayPolicy(), token: 'must-not-leak' },
+    gatewayPolicy([]), gatewayPolicy(['a', 'a']), gatewayPolicy(['invalid/other']), gatewayPolicy(['abc\n']),
+    gatewayPolicy(Array.from({ length: 33 }, (_, i) => 'm' + i)),
+  ]) {
+    let contacted = false;
+    await assert.rejects(configureModelAccess({ ...input(), gatewayPolicy: policy }, {
+      fetchImpl: async () => { contacted = true; },
+    }), error => error.receipt.failedStep.startsWith('gateway-policy.') &&
+      error.receipt.partialOrUncertain === false &&
+      !JSON.stringify(error.receipt).includes('must-not-leak'));
+    assert.equal(contacted, false);
+  }
 });

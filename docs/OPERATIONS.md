@@ -114,13 +114,33 @@ refresh locking, one Chat worker unless shared locking is configured, and the
 existing short lifetime. Real browser/model acceptance is separate from the
 local mock-authority protocol tests.
 
-## Native Responses for the three approved models
+## Native Responses for gateway-approved platform models
 
 The shared trusted OAuth connection uses `api_type: responses` for
-`gpt-6-luna`, `gpt-6.1-terra`, and `gpt-6.1-sol`. Keep its base URL ending in
+models approved by the paid Chat OAuth relay. Keep its base URL ending in
 `/oauth-relay/v1`; Open WebUI appends `/responses` itself. Do not append the
 endpoint to the configured base URL or enable New API's Chat-to-Responses
 conversion, which is incompatible with this installation's standard billing.
+
+For full configuration, pass the authorized gateway release's Chat OAuth policy
+snapshot in the private stdin JSON as `gatewayPolicy` alongside the administrator
+bearer. It must contain exactly `kind: "pingx.platform-chat-oauth.v1"`,
+`relayBase: "https://api.pingxingxian.space/oauth-relay/v1"`, `models` (1–32 unique
+IDs) and `defaultModel` (a member of the list). Generate it from the exact gateway
+release activated for Chat, using that release's explicit Chat default, not
+the Workspace default, a browser catalog, free routes, or BYOK. Verify the
+release before invoking full mode. From the New API repo, run:
+
+```sh
+python scripts/export-chat-model-policy.py --source-dir VERIFIED_GATEWAY_SOURCE --chat-default APPROVED_CHAT_DEFAULT
+```
+
+Insert that JSON object into the private stdin input; do not store the Chat
+administrator bearer in the snapshot. Missing or incompatible input stops before
+any Chat API calls. The helper does not fetch the gateway or authenticate there;
+the Chat administrator bearer is sent only to Chat. Chat keeps local ACLs and
+native relay catalog discovery (no manual list override), and does not delete
+unrelated/legacy model records.
 
 For an existing enabled connection, `configure-model-access.mjs` accepts
 `mode: responses-only` with the existing administrator bearer on stdin. That

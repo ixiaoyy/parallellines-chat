@@ -1,18 +1,19 @@
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-// OWUI v0.12.5. CLI input: JSON on stdin with adminBearer, optional baseURL/mode.
+// OWUI v0.12.5. CLI JSON stdin: adminBearer, gatewayPolicy for full mode, optional baseURL/mode.
 // Invoke only after the relay adapter is ready. No credentials in argv or env.
 // This helper does not change OIDC scopes, user roles, balances or provider secrets.
 export const CHAT_BASE = 'https://chat.pingxingxian.space';
 export const RELAY_BASE = 'https://api.pingxingxian.space/oauth-relay/v1';
-export const MODEL_IDS = Object.freeze(['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol']);
+const POLICY_KIND = 'pingx.platform-chat-oauth.v1';
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$(?![\s\S])/;
 const READ_GRANT = Object.freeze({ principal_type: 'user', principal_id: '*', permission: 'read' });
 const IMAGE_FLAGS = ['ENABLE_IMAGE_GENERATION', 'ENABLE_IMAGE_EDIT', 'ENABLE_IMAGE_PROMPT_GENERATION'];
 const CONFIGS = [
   { name: 'connections', get: '/api/v1/configs/connections', post: '/api/v1/configs/connections', required: ['ENABLE_DIRECT_CONNECTIONS', 'ENABLE_BASE_MODELS_CACHE'], patch: { ENABLE_BASE_MODELS_CACHE: false } },
-  { name: 'defaults', get: '/api/v1/configs/models', post: '/api/v1/configs/models', required: ['DEFAULT_MODELS', 'DEFAULT_PINNED_MODELS', 'MODEL_ORDER_LIST', 'DEFAULT_MODEL_METADATA', 'DEFAULT_MODEL_PARAMS'], patch: { DEFAULT_MODELS: 'gpt-6-luna' } },
-  { name: 'tasks', get: '/api/v1/tasks/config', post: '/api/v1/tasks/config/update', required: ['TASK_MODEL', 'TASK_MODEL_EXTERNAL', 'ENABLE_TITLE_GENERATION', 'TITLE_GENERATION_PROMPT_TEMPLATE', 'IMAGE_PROMPT_GENERATION_PROMPT_TEMPLATE', 'ENABLE_AUTOCOMPLETE_GENERATION', 'AUTOCOMPLETE_GENERATION_PROMPT_TEMPLATE', 'TAGS_GENERATION_PROMPT_TEMPLATE', 'FOLLOW_UP_GENERATION_PROMPT_TEMPLATE', 'ENABLE_FOLLOW_UP_GENERATION', 'ENABLE_TAGS_GENERATION', 'ENABLE_SEARCH_QUERY_GENERATION', 'ENABLE_RETRIEVAL_QUERY_GENERATION', 'QUERY_GENERATION_PROMPT_TEMPLATE', 'TOOLS_FUNCTION_CALLING_PROMPT_TEMPLATE', 'ENABLE_VOICE_MODE_PROMPT', 'VOICE_MODE_PROMPT_TEMPLATE'], patch: { TASK_MODEL_EXTERNAL: 'gpt-6-luna' } },
+  { name: 'defaults', get: '/api/v1/configs/models', post: '/api/v1/configs/models', required: ['DEFAULT_MODELS', 'DEFAULT_PINNED_MODELS', 'MODEL_ORDER_LIST', 'DEFAULT_MODEL_METADATA', 'DEFAULT_MODEL_PARAMS'] },
+  { name: 'tasks', get: '/api/v1/tasks/config', post: '/api/v1/tasks/config/update', required: ['TASK_MODEL', 'TASK_MODEL_EXTERNAL', 'ENABLE_TITLE_GENERATION', 'TITLE_GENERATION_PROMPT_TEMPLATE', 'IMAGE_PROMPT_GENERATION_PROMPT_TEMPLATE', 'ENABLE_AUTOCOMPLETE_GENERATION', 'AUTOCOMPLETE_GENERATION_PROMPT_TEMPLATE', 'TAGS_GENERATION_PROMPT_TEMPLATE', 'FOLLOW_UP_GENERATION_PROMPT_TEMPLATE', 'ENABLE_FOLLOW_UP_GENERATION', 'ENABLE_TAGS_GENERATION', 'ENABLE_SEARCH_QUERY_GENERATION', 'ENABLE_RETRIEVAL_QUERY_GENERATION', 'QUERY_GENERATION_PROMPT_TEMPLATE', 'TOOLS_FUNCTION_CALLING_PROMPT_TEMPLATE', 'ENABLE_VOICE_MODE_PROMPT', 'VOICE_MODE_PROMPT_TEMPLATE'] },
   { name: 'images', get: '/api/v1/images/config', post: '/api/v1/images/config/update', required: ['ENABLE_IMAGE_GENERATION', 'ENABLE_IMAGE_PROMPT_GENERATION', 'IMAGE_GENERATION_ENGINE', 'IMAGE_GENERATION_MODEL', 'IMAGE_SIZE', 'IMAGE_STEPS', 'IMAGES_OPENAI_API_BASE_URL', 'IMAGES_OPENAI_API_KEY', 'IMAGES_OPENAI_API_VERSION', 'IMAGES_OPENAI_API_PARAMS', 'AUTOMATIC1111_BASE_URL', 'AUTOMATIC1111_API_AUTH', 'AUTOMATIC1111_PARAMS', 'COMFYUI_BASE_URL', 'COMFYUI_API_KEY', 'COMFYUI_WORKFLOW', 'COMFYUI_WORKFLOW_NODES', 'IMAGES_GEMINI_API_BASE_URL', 'IMAGES_GEMINI_API_KEY', 'IMAGES_GEMINI_ENDPOINT_METHOD', 'ENABLE_IMAGE_EDIT', 'IMAGE_EDIT_ENGINE', 'IMAGE_EDIT_MODEL', 'IMAGE_EDIT_SIZE', 'IMAGES_EDIT_OPENAI_API_BASE_URL', 'IMAGES_EDIT_OPENAI_API_KEY', 'IMAGES_EDIT_OPENAI_API_VERSION', 'IMAGES_EDIT_GEMINI_API_BASE_URL', 'IMAGES_EDIT_GEMINI_API_KEY', 'IMAGES_EDIT_COMFYUI_BASE_URL', 'IMAGES_EDIT_COMFYUI_API_KEY', 'IMAGES_EDIT_COMFYUI_WORKFLOW', 'IMAGES_EDIT_COMFYUI_WORKFLOW_NODES'], patch: Object.fromEntries(IMAGE_FLAGS.map(key => [key, false])) },
 ];
 const OPENAI = { name: 'openai', get: '/openai/config', post: '/openai/config/update' };
@@ -20,7 +21,6 @@ const MODEL_POST = '/api/v1/models/model/access/update';
 const modelPath = id => `/api/v1/models/model?id=${encodeURIComponent(id)}`;
 const ALLOWED = new Set([
   ...[...CONFIGS, OPENAI].flatMap(c => [`GET ${c.get}`, `POST ${c.post}`]),
-  ...MODEL_IDS.map(id => `GET ${modelPath(id)}`),
   `POST ${MODEL_POST}`,
 ]);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -33,6 +33,20 @@ class SafeFailure extends Error {
     super(step);
     this.receipt = { ok: false, failedStep: step, completedSteps: [...completed], partialOrUncertain: writeAttempted, noModelCalls: true };
   }
+}
+
+// This is an operator-side contract, not a public request parameter. Full mode
+// must consume an explicit, approved gateway snapshot, never a local fallback.
+function gatewayPolicy(value, check) {
+  check(object(value), 'gateway-policy.missing');
+  const fields = Object.keys(value);
+  check(fields.length === 4 && ['kind', 'relayBase', 'models', 'defaultModel'].every(key => Object.hasOwn(value, key)), 'gateway-policy.schema');
+  const { kind, relayBase, models, defaultModel } = value;
+  check(kind === POLICY_KIND && relayBase === RELAY_BASE, 'gateway-policy.scope');
+  check(Array.isArray(models) && models.length >= 1 && models.length <= 32 &&
+    [...models].every(id => typeof id === 'string' && MODEL_ID.test(id)) &&
+    new Set(models).size === models.length && models.includes(defaultModel), 'gateway-policy.models');
+  return { models: [...models], defaultModel };
 }
 
 function containsCredential(value) {
@@ -96,7 +110,10 @@ export async function configureModelAccess(input, { fetchImpl = globalThis.fetch
   check(typeof base === 'string' && (base === CHAT_BASE || base === `${CHAT_BASE}/`), 'input.base-url');
   check(typeof fetchImpl === 'function', 'input.fetch');
   const steps = [];
-  const allowed = input.mode === 'responses-only' ? new Set([`GET ${OPENAI.get}`, `POST ${OPENAI.post}`]) : ALLOWED;
+  const policy = input.mode === 'responses-only' ? null : gatewayPolicy(input.gatewayPolicy, check);
+  const allowed = policy
+    ? new Set([...ALLOWED, ...policy.models.map(id => `GET ${modelPath(id)}`)])
+    : new Set([`GET ${OPENAI.get}`, `POST ${OPENAI.post}`]);
 
   async function request(method, path, step, body, allow404 = false) {
     check(allowed.has(`${method} ${path}`), 'endpoint');
@@ -134,7 +151,7 @@ export async function configureModelAccess(input, { fetchImpl = globalThis.fetch
       check(isDeepStrictEqual(readback, nextOpenAI), 'openai.verify');
       completed.push('openai');
     }
-    return { ok: true, mode: 'responses-only', changed, apiType: 'responses', models: [...MODEL_IDS], systemOAuth: true, sharedKeyConfigured: false, noModelCalls: true, noFeesExpected: true };
+    return { ok: true, mode: 'responses-only', changed, apiType: 'responses', systemOAuth: true, sharedKeyConfigured: false, noModelCalls: true, noFeesExpected: true };
   }
   const nextOpenAI = desiredOpenAI(currentOpenAI, check);
   const configPlans = [];
@@ -146,10 +163,13 @@ export async function configureModelAccess(input, { fetchImpl = globalThis.fetch
       continue;
     }
     if (spec.name === 'images') check(current.IMAGE_GENERATION_ENGINE === 'openai', 'images.unsupported-engine');
-    configPlans.push({ ...spec, current, next: { ...current, ...spec.patch } });
+    const patch = spec.name === 'defaults' ? { DEFAULT_MODELS: policy.defaultModel }
+      : spec.name === 'tasks' ? { TASK_MODEL_EXTERNAL: policy.defaultModel }
+      : spec.patch;
+    configPlans.push({ ...spec, patch, current, next: { ...current, ...patch } });
   }
   const modelPlans = [];
-  for (const id of MODEL_IDS) {
+  for (const id of policy.models) {
     const current = await request('GET', modelPath(id), `model.${id}.read`, undefined, true);
     if (current !== null) {
       check(object(current) && current.id === id && current.base_model_id === null && current.is_active === true && Array.isArray(current.access_grants), `model.${id}.schema`);
@@ -189,7 +209,7 @@ export async function configureModelAccess(input, { fetchImpl = globalThis.fetch
     completed.push('openai');
     steps.push({ step: 'openai', changed: true });
   } else steps.push({ step: 'openai', changed: false });
-  return { ok: true, steps, models: [...MODEL_IDS], systemOAuth: true, sharedKeyConfigured: false, globalModelDirectoryCache: false, dedicatedImagesDisabled: true, noModelCalls: true, noFeesExpected: true };
+  return { ok: true, steps, models: policy.models, systemOAuth: true, sharedKeyConfigured: false, globalModelDirectoryCache: false, dedicatedImagesDisabled: true, noModelCalls: true, noFeesExpected: true };
 }
 
 async function main() {
