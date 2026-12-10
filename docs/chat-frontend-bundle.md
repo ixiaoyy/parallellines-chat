@@ -31,3 +31,9 @@ frontend-build-manifest.json
 - Actions 制品保留 **14 天**，过期后不能把旧包当新提交的交付。工作流总时限 **40 分钟**，依赖安装最多 **12 分钟**；前端构建沿用单步 **20 分钟**限制和 **8 GiB** Node 堆。失败、超时或校验不一致不上传；修正输入后重跑，生成独立的重试制品，不覆盖原版本。
 - 制品最多 **12,000** 个公开文件、**512 MiB** 公开字节，单个文件最多 **128 MiB**，清单最多 **2 MiB**。超限直接拒绝，不截断。不把本地部分输出当成候选；本地再次构建时使用新目录。
 - 消费接线另审：用清单对应的已审叠加层核对后端前置，只叠加到包含对应后端的运行基线。不能直接用官方原版镜像上线，也不能把制品传给旧个人连接发布。待单独批准后再验账号恢复、个人连接、既有静态文件与 Pyodide、继承的旧资源可见性和前端回退。构建及逐文件校验不代替真实登录或模型调用验收。
+
+## Exact-input reuse
+
+The production asset chain is selected by `--frontend-only --release`; legacy callers still get their existing eight-layer default. The manual workflow fingerprints the checked-out build recipe, upstream lock, builder/packager files, the overlay tree and the analytics setting. An exact cache hit skips upstream checkout, dependency installation and bundling, but still verifies the complete public manifest and each file before uploading a fresh, current-run artifact. Source maps and debug output are never cached. An unrelated docs or operator-only change does not invalidate the cached build.
+
+A cache miss builds normally. A malformed cached payload fails verification before upload; use `force_rebuild` for a fresh package without reading or replacing that cache, and remove a stale/corrupt entry separately if necessary. Record the run's artifact ID and archive digest for rollout as before. The cache is not a deployment or rollback record; retain live/predecessor image or asset receipt using the existing application-specific procedure. Do not dispatch the personal-connections or unified-login rollout just to apply a browser artifact.

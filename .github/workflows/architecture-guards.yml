@@ -30,6 +30,7 @@ jobs:
           node --test
           identity-bridge/test/boundary.test.mjs
           deploy/build-chat-frontend.test.mjs
+          deploy/frontend-release-cache-key.test.mjs
           openwebui-profile-overlay/frontend-chat-error-guidance/test_chat_error_guidance.mjs
           openwebui-profile-overlay/frontend-model-capabilities/test_model_capabilities.mjs
 

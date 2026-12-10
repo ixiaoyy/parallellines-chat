@@ -85,6 +85,7 @@ export function parseCliArgs(argv) {
 	let dryRun = false;
 	let frontendOnly = false;
 	let trafficAnalytics = false;
+	let release = false;
 	let features = null;
 	let extend = [];
 	let fromFeature = null;
@@ -97,6 +98,8 @@ export function parseCliArgs(argv) {
 			dryRun = true;
 		} else if (arg === '--frontend-only') {
 			frontendOnly = true;
+		} else if (arg === '--release') {
+			release = true;
 		} else if (arg === '--traffic-analytics') {
 			trafficAnalytics = true;
 		} else if (arg === '--features') {
@@ -126,17 +129,20 @@ export function parseCliArgs(argv) {
 		}
 	}
 
+	if (release && (features !== null || extend.length > 0 || fromFeature || prepared)) {
+		throw new Error('release_chain_cannot_be_overridden');
+	}
 	if (features && extend.length > 0) {
 		throw new Error('cannot_combine_features_and_extend');
 	}
 
-	const featureOrder = resolveFeatureChain({ features, extend });
+	const featureOrder = resolveFeatureChain({ features: release ? RELEASE_FEATURE_ORDER : features, extend });
 	if (fromFeature && !featureOrder.includes(fromFeature)) {
 		throw new Error(`unknown_from_feature:${fromFeature}`);
 	}
 
 	if (!dryRun && positionals.length !== 2) {
-		throw new Error('usage: node deploy/build-chat-frontend.mjs <SOURCE> <OUTPUT> [--frontend-only] [--prepared] [--traffic-analytics] [--from-feature <name>] [--features a,b | --extend x,y] [--dry-run]');
+		throw new Error('usage: node deploy/build-chat-frontend.mjs <SOURCE> <OUTPUT> [--frontend-only] [--prepared] [--traffic-analytics] [--from-feature <name>] [--release | --features a,b | --extend x,y] [--dry-run]');
 	}
 	if (dryRun && positionals.length > 2) {
 		throw new Error('too_many_positional_args');
