@@ -1,8 +1,8 @@
-# 三个模型的原生 Responses 修复
+# 平台模型的原生 Responses 修复
 
 ## 行为与边界
 
-批准的模型为 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.1-sol`，共用现有
+本次兼容范围为 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.2-astra`，共用现有
 `https://api.pingxingxian.space/oauth-relay/v1` 连接。将该连接的 `api_type`
 设为 `responses`，由 Open WebUI 原生入口转换消息、工具、结果及流式事件。
 不在 New API 启用 Chat-to-Responses 转换，不改变现有计费保护。
@@ -13,13 +13,26 @@
 - 若已经提供原生 `reasoning.effort`，以该值为准，保留其他 reasoning 字段。
 - 未显式选择 `none` 时，保留模型推理默认值，移除不兼容的 `temperature`、
   `top_p`、`top_logprobs` 和对应 logprobs include；删除 Chat 专属的顶层 `logprobs`。
-- 上述参数调整只针对三个精确模型 ID，其他模型沿用原生转换行为。
+- 上述参数调整只针对列出的精确模型 ID 和旧版 `gpt-6.1-sol`；其他模型，包括 `openrouter/free`，沿用原生转换行为。兼容列表不是模型授权清单，平台可用模型仍由网关决定。
 
 模型 ID、默认模型、各模型参数记录、登录、OAuth 用户身份、权限、余额、
 计费和后台任务的模型归属均不修改。图片输入和工具回传继续使用原生转换。
 无新生产依赖或数据库结构迁移。
 
+## 发布前验证
+
+使用未修改的 Open WebUI `v0.12.5`（提交 `f7ac7ee10962ddec0017f5c29b6740d9b9c5faca`）源码。在 Chat 仓库根目录运行：
+
+```powershell
+$env:OPENWEBUI_SOURCE_ROOT = '<固定源码目录>/backend/open_webui'
+python -B -m unittest discover -s openwebui-profile-overlay -p test_apply_responses.py -v
+```
+
+须实际运行 6 项测试，不接受因未设源码目录而跳过。测试覆盖原版与已发布旧补丁两条升级路径、新旧模型推理参数、免费与其他模型行为不变，以及未知转换函数应拒绝。测试不启动 Chat、不访问数据库，也不请求模型。
+
 ## 部署
+
+正式发布须另获授权。先只读核对目标 Chat 的运行镜像引用和 ID、`routers/openai.py` 前像、目标 Compose 服务块和 OAuth 代理连接，确认旧镜像和本次服务块备份可用于回退。仅接受原版转换函数或已核对的旧 Responses 转换函数；前像不匹配时停止，不改摘要绕过检查。词库审核不在本次发布范围。
 
 先提交源文件，再将该 Git 提交的归档放在服务器 `/data` 下的专属发布目录。
 `python3 deploy/deploy-responses.py /data/.../scope.json` 复用已有的
@@ -34,7 +47,7 @@ Compose 文件列表、工作目录、env 文件路径、当前镜像引用与 I
 - `config_backup`：目标容器挂载数据目录内的全新私有 JSON 路径，必须位于
   `/app/backend/data` 下；不得使用旧发布的快照路径。
 
-`desired_source` 在部署所需的增量镜像构建期间生成，无需预先运行离线转换或测试。
+`desired_source` 由增量镜像构建生成；不要手填或用本机候选的摘要替代。
 镜像以已确认的当前运行镜像为基底，保留其全部既有补丁与前端产物；构建只应用
 Responses 转换补丁，不执行语法检查、测试、lint 或前端重建。原生授权恢复补丁
 是否上线，仍须按其独立发布记录确认，不能由此次增量发布推定。
@@ -47,7 +60,7 @@ Responses 转换补丁，不执行语法检查、测试、lint 或前端重建�
 
 ## 读回与恢复
 
-部署回执记录新镜像、提交、运行源文件摘要、三个模型、配置读回和备份路径。
+核对部署回执中的镜像、提交、运行源码摘要与 `api_type: responses` 读回。回执里的四个模型是本次兼容清单，不代表已逐个调用，也不代表已核实网关授权。若配置原本已是 `responses`，不会生成新的配置快照；以回执的 `configuration_changed` 区分。
 快照为 mode 0600，父目录为 mode 0700，留在挂载数据目录，不进入 Git 或日志。
 写入前检测同一配置行是否被并发修改，冲突即停止；不写其他配置行或用户记录。
 
@@ -57,12 +70,11 @@ Responses 转换补丁，不执行语法检查、测试、lint 或前端重建�
 不继续自动切回旧镜像，由部署负责人先按私有快照确认配置状态。
 旧镜像、Compose 私有备份、配置快照均保留，不恢复整库、不删除用户数据。
 
-后续手工恢复连接时，将已提交的 `configure-responses-storage.py` 通过标准输入交给
-目标容器的 `python - rollback <config_backup>`；确认输出 `restored: true` 后，
-再通过同一局部 Compose 帮助器恢复本次备份中的 Chat 服务块并重建该服务。
-不得把完整 Compose 备份覆盖回正在维护的文件。
+手工回退按以下顺序执行：
 
-本次用户明确要求不做离线验证。服务健康、运行源码与配置读回只能证明部署生效；
-真实重新登录、刷新、工具调用、实际聊天及用户扣费仍是独立验收，不自动发起付费请求。
+1. 如果回执确认本次修改了连接配置，将已提交的 `configure-responses-storage.py` 通过标准输入交给目标容器的 `python - rollback <config_backup>`，确认 `restored: true`。如果本次未修改配置，则保留发布前协议；如果快照缺失或配置已被其他维护操作改变，停止，不覆盖配置或贸然切旧镜像。
+2. 用现有局部 Compose 帮助器恢复本次备份的 Chat 服务块，仅重建 Chat 服务。核对旧镜像 ID、容器健康和连接协议读回；不要用整份 Compose 备份覆盖正在维护的文件。
 
-依据：[OpenAI 三个模型的接口兼容说明](https://developers.openai.com/api/docs/guides/latest-model#gpt-6-astra-update-api-and-model-parameters)。
+发布成功只证明镜像、健康和配置读回符合预期。真实登录、模型响应、工具调用和扣费仍需独立验收；不自动发起付费请求。
+
+依据：[OpenAI 平台模型的接口兼容说明](https://developers.openai.com/api/docs/guides/latest-model#gpt-6-astra-update-api-and-model-parameters)。
