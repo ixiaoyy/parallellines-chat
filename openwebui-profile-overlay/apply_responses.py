@@ -11,6 +11,8 @@ PLATFORM_MODELS = ('gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 
 PREVIOUS_MODELS = {
     '54d2186bca615baefb52ecbecce46b39152a7779aa1043d9f194df358c3e559e': PLATFORM_MODELS[:3],
     'ef343df3dc29eb865fa63c19b12912287f2008f634354d0f43162b59cb277da6': PLATFORM_MODELS[:5],
+    # Gemini 叠加镜像中的 6.2 转换入口使用同一型号条件；其余转换逻辑保持原样。
+    'd98cfd676b1299ba22ced38875e286a5d39170ae684506e1d0a20ef40856ef61': PLATFORM_MODELS[:5],
 }
 NORMALIZE = '''
         # 平台模型保留用户选择的推理级别；原生 reasoning.effort 优先于旧参数。
@@ -48,6 +50,8 @@ def patch(source):
     condition = f"    if responses_payload.get('model') in {PLATFORM_MODELS}:"
     if digest in PREVIOUS_MODELS:
         previous_condition = f"    if responses_payload.get('model') in {PREVIOUS_MODELS[digest]}:"
+        if original.count(previous_condition) != 1:
+            raise ValueError('reviewed converter model condition changed')
         replacement = original.replace(previous_condition, condition, 1)
     elif digest != CONVERTER_SHA256:
         raise ValueError('native Responses converter differs from reviewed v0.12.5 source')
