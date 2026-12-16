@@ -2,7 +2,7 @@
 
 ## 行为与边界
 
-本次兼容范围为 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.2-astra`，共用现有
+本次兼容范围为 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.3-astra`，共用现有
 `https://api.pingxingxian.space/oauth-relay/v1` 连接。将该连接的 `api_type`
 设为 `responses`，由 Open WebUI 原生入口转换消息、工具、结果及流式事件。
 不在 New API 启用 Chat-to-Responses 转换，不改变现有计费保护。
@@ -28,7 +28,7 @@ $env:OPENWEBUI_SOURCE_ROOT = '<固定源码目录>/backend/open_webui'
 python -B -m unittest discover -s openwebui-profile-overlay -p test_apply_responses.py -v
 ```
 
-须实际运行 6 项测试，不接受因未设源码目录而跳过。测试覆盖原版与已发布旧补丁两条升级路径、新旧模型推理参数、免费与其他模型行为不变，以及未知转换函数应拒绝。测试不启动 Chat、不访问数据库，也不请求模型。
+须实际运行 6 项测试，不接受因未设源码目录而跳过。测试覆盖原版和两版已核对的旧转换函数、新旧模型推理参数、免费与其他模型行为不变，以及未知转换函数应拒绝。测试不启动 Chat、不访问数据库，也不请求模型。
 
 ## 部署
 
@@ -60,7 +60,7 @@ Responses 转换补丁，不执行语法检查、测试、lint 或前端重建�
 
 ## 读回与恢复
 
-核对部署回执中的镜像、提交、运行源码摘要与 `api_type: responses` 读回。回执里的四个模型是本次兼容清单，不代表已逐个调用，也不代表已核实网关授权。若配置原本已是 `responses`，不会生成新的配置快照；以回执的 `configuration_changed` 区分。
+核对部署回执中的镜像、提交、运行源码摘要与 `api_type: responses` 读回。回执里的模型是本次兼容清单，不代表已逐个调用，也不代表已核实网关授权。若配置原本已是 `responses`，不会生成新的配置快照；以回执的 `configuration_changed` 区分。
 快照为 mode 0600，父目录为 mode 0700，留在挂载数据目录，不进入 Git 或日志。
 写入前检测同一配置行是否被并发修改，冲突即停止；不写其他配置行或用户记录。
 
@@ -77,4 +77,16 @@ Responses 转换补丁，不执行语法检查、测试、lint 或前端重建�
 
 发布成功只证明镜像、健康和配置读回符合预期。真实登录、模型响应、工具调用和扣费仍需独立验收；不自动发起付费请求。
 
-依据：[OpenAI 平台模型的接口兼容说明](https://developers.openai.com/api/docs/guides/latest-model#gpt-6-astra-update-api-and-model-parameters)。
+## Chat 旗舰档切换至 GPT-6.3 Astra
+
+本次只替换新建 Chat 会话的旗舰选项。默认模型、后台任务、其他模型、免费入口和个人连接均不改；已有 6.2 Astra 会话保留原模型 ID 和扣费路径，不做迁移。新模型沿用标准 `Responses`；推理显式选 `low` 至 `max`，不使用 `none`、Pro 或 Ultrafast。本次不启用音视频等新能力。
+
+获发布授权后，按此顺序切换：
+
+1. 先核对 Chat 和 New API 的运行版本、当前默认模型和任务模型、旧 Astra 的权限与受影响分组。若默认或任务模型明确为 6.2 Astra，暂停隐藏操作，先确认目标行为。New API 应保留 6.2 Astra 渠道及原生能力，并为实际 Chat 分组在已审核的 OpenAI 直连渠道新增精确 ID `gpt-6.3-astra`；不使用模型映射。
+2. 用本文的镜像部署入口升级 Chat 转换函数，不套用全量模型配置。沿用 `deploy/configure-openrouter-free-storage.py --model gpt-6.3-astra` 的 `plan` / `apply`（复用 [已有恢复流程](openrouter-free-release.md)）；仅增加本模型的登录用户只读授权。动态目录保持动态；有显式过滤列表则保留 6.2 Astra 并追加 6.3。
+3. 用普通账号刷新核对 6.3 可见、旧会话仍读到 6.2，经过单独授权后验收新模型的流式回复、工具调用和实际扣费。在 Chat 管理后台的模型页把 6.2 Astra 标为隐藏，保留启用状态、授权和渠道；再核对新对话只显示 6.3 旗舰选项、旧会话仍用原 ID、默认和后台任务未变。
+
+回退时先恢复 6.2 Astra 的原可见状态，暂停 6.3 新选用并排空在途请求。若需撤下 6.3，先处理已选 6.3 的会话，再撤本次配置差异及渠道授权，按各自的镜像回退流程恢复 Chat 和网关，不回灌账本或会话数据。
+
+依据：[OpenAI GPT-6.3 Astra 迁移说明](https://developers.openai.com/api/docs/guides/latest-model)、[接口与标准定价](https://developers.openai.com/api/docs/models/gpt-6.3-astra)。

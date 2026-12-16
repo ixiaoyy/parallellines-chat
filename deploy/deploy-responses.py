@@ -1,4 +1,4 @@
-"""在当前 Chat 镜像上增量部署三个模型的原生 Responses 兼容，不执行离线验证。"""
+"""在当前 Chat 镜像上增量部署平台模型的原生 Responses 兼容，不执行离线验证。"""
 import argparse
 import copy
 import importlib.util
@@ -120,7 +120,7 @@ class ResponsesRelease(base.Release):
         result = json.loads((self.run_dir / 'receipt.json').read_text())
         result.update({'api_type': 'responses', 'configuration_changed': configuration['changed'],
                        'config_backup': str(backup), 'source_commit': self.s['source_commit'],
-                       'models': ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'],
+                       'models': ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra'],
                        'offline_validation_run': False, 'model_requests': 0})
         (self.run_dir / 'receipt.json').write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
