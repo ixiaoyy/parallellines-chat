@@ -32,6 +32,12 @@ python -B -m unittest discover -s openwebui-profile-overlay -p test_apply_respon
 
 ## 部署
 
+Chat 自动发布入口将模型升级分两步。准备操作 `prepare-responses` 接收已审核的 Chat 提交、三份源文件按 `Dockerfile.responses`、`apply_responses.py`、`configure-openrouter-free-storage.py` 顺序拼接后的 SHA-256，以及新旧模型 ID。它以运行中的镜像 ID 为基线，构建时验证转换器，只生成私有制品回执，不切换服务。
+
+正式切换操作 `deploy-responses` 只接收上一步返回的 `prepared_id`。基线、候选镜像或维护脚本有变化即停止，不现场重建。确认网关定价可用后只切 Chat；新镜像与回退后的旧镜像使用同一个 210 秒就绪期限，要求 Docker 健康且公网 `/health` 返回 200，只有失败才采集容器诊断。模型权限和旧模型可见性仍在切换后按原逻辑处理。回退不恢复整库。
+
+### 手工维护入口
+
 正式发布须另获授权。先只读核对目标 Chat 的运行镜像引用和 ID、`routers/openai.py` 前像、目标 Compose 服务块和 OAuth 代理连接，确认旧镜像和本次服务块备份可用于回退。仅接受原版转换函数或已核对的旧 Responses 转换函数；前像不匹配时停止，不改摘要绕过检查。词库审核不在本次发布范围。
 
 先提交源文件，再将该 Git 提交的归档放在服务器 `/data` 下的专属发布目录。
