@@ -32,6 +32,12 @@ python -B -m unittest discover -s openwebui-profile-overlay -p test_apply_respon
 
 ## 部署
 
+Chat 自动发布入口将模型升级分两步。准备操作 `prepare-responses` 接收已审核的 Chat 提交、三份源文件按 `Dockerfile.responses`、`apply_responses.py`、`configure-openrouter-free-storage.py` 顺序拼接后的 SHA-256，以及新旧模型 ID。它以运行中的镜像 ID 为基线，构建时验证转换器，只生成私有制品回执，不切换服务。
+
+正式切换操作 `deploy-responses` 只接收上一步返回的 `prepared_id`。基线、候选镜像或维护脚本有变化即停止，不现场重建。确认网关定价可用后只切 Chat；新镜像与回退后的旧镜像使用同一个 210 秒就绪期限，要求 Docker 健康且公网 `/health` 返回 200，只有失败才采集容器诊断。模型权限和旧模型可见性仍在切换后按原逻辑处理。回退不恢复整库。
+
+### 手工维护入口
+
 正式发布须另获授权。先只读核对目标 Chat 的运行镜像引用和 ID、`routers/openai.py` 前像、目标 Compose 服务块和 OAuth 代理连接，确认旧镜像和本次服务块备份可用于回退。仅接受原版转换函数或已核对的旧 Responses 转换函数；前像不匹配时停止，不改摘要绕过检查。词库审核不在本次发布范围。
 
 先提交源文件，再将该 Git 提交的归档放在服务器 `/data` 下的专属发布目录。
@@ -84,7 +90,7 @@ Responses 转换补丁，不执行语法检查、测试、lint 或前端重建�
 获发布授权后，按此顺序切换：
 
 1. 先核对 Chat 和 New API 的运行版本、当前默认模型和任务模型、旧 Astra 的权限与受影响分组。若默认或任务模型明确为 6.2 Astra，暂停隐藏操作，先确认目标行为。New API 应保留 6.2 Astra 渠道及原生能力，并为实际 Chat 分组在已审核的 OpenAI 直连渠道新增精确 ID `gpt-6.3-astra`；不使用模型映射。
-2. 用本文的镜像部署入口升级 Chat 转换函数，不套用全量模型配置。沿用 `deploy/configure-openrouter-free-storage.py --model gpt-6.3-astra` 的 `plan` / `apply`（复用 [已有恢复流程](openrouter-free-release.md)）；仅增加本模型的登录用户只读授权。动态目录保持动态；有显式过滤列表则保留 6.2 Astra 并追加 6.3。
+2. 自动发布先准备镜像，再使用准备回执切换；手工部署沿用 `deploy/configure-openrouter-free-storage.py --model gpt-6.3-astra` 的 `plan` / `apply`（复用 [已有恢复流程](openrouter-free-release.md)）。两种入口均不套用全量模型配置，只给新模型增加登录用户只读授权。动态目录保持动态；有显式过滤列表则保留 6.2 Astra 并追加 6.3。
 3. 用普通账号刷新核对 6.3 可见、旧会话仍读到 6.2，经过单独授权后验收新模型的流式回复、工具调用和实际扣费。在 Chat 管理后台的模型页把 6.2 Astra 标为隐藏，保留启用状态、授权和渠道；再核对新对话只显示 6.3 旗舰选项、旧会话仍用原 ID、默认和后台任务未变。
 
 回退时先恢复 6.2 Astra 的原可见状态，暂停 6.3 新选用并排空在途请求。若需撤下 6.3，先处理已选 6.3 的会话，再撤本次配置差异及渠道授权，按各自的镜像回退流程恢复 Chat 和网关，不回灌账本或会话数据。
