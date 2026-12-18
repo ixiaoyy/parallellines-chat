@@ -85,7 +85,7 @@ class FrontendOnlyTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError): release.build()
                 self.assertEqual(release.commands, [])
 
-    def test_unified_recipe_accepts_a_new_reviewed_tail_and_preserves_traffic(self):
+    def test_unified_recipe_accepts_a_new_reviewed_tail_and_verifies_umami(self):
         with tempfile.TemporaryDirectory() as directory:
             release, context = self.candidate(Path(directory))
             version = 'f7ac7ee10962ddec0017f5c29b6740d9b9c5faca'
@@ -95,7 +95,7 @@ class FrontendOnlyTests(unittest.TestCase):
             recipe.write_text(json.dumps({'schema': 1, 'upstream_commit': version,
                                           'feature_order': names, 'preserved_runtime': ['pyodide/'],
                                           'backend_contract_sha256': module.base.digest(b'[]')}))
-            loader = release.source / 'openwebui-profile-overlay/traffic-analytics/loader.js'
+            loader = release.source / 'openwebui-profile-overlay/umami/loader.js'
             loader.parent.mkdir()
             loader.write_bytes(b'unchanged online loader')
             out_loader = context / 'frontend-build/static/loader.js'
@@ -111,10 +111,10 @@ class FrontendOnlyTests(unittest.TestCase):
             path = context / 'frontend-build-manifest.json'
             manifest = json.loads(path.read_bytes())
             manifest.pop('performance_patch_sha256')
-            traffic = module.base.digest(loader.read_bytes())
-            manifest['files']['static/loader.js'] = traffic
+            umami = module.base.digest(loader.read_bytes())
+            manifest['files']['static/loader.js'] = umami
             manifest.update(feature_order=names, feature_manifests=features, preserved_runtime=['pyodide/'],
-                            traffic_analytics_enabled=True, traffic_loader_sha256=traffic)
+                            umami_enabled=True, umami_loader_sha256=umami)
             path.write_text(json.dumps(manifest))
             release.s['frontend_manifest_sha256'] = module.base.digest(path.read_bytes())
             release.build()
@@ -132,8 +132,10 @@ class FrontendOnlyTests(unittest.TestCase):
             manifest['feature_manifests']['frontend-next'] = module.base.digest(layer.read_bytes())
             path.write_text(json.dumps(manifest))
             release.s['frontend_manifest_sha256'] = module.base.digest(path.read_bytes())
-            release.s['expected_source']['build/static/loader.js'] = 'changed'
-            with self.assertRaisesRegex(RuntimeError, 'frontend_traffic_loader_changed'):
+            manifest['umami_loader_sha256'] = 'changed'
+            path.write_text(json.dumps(manifest))
+            release.s['frontend_manifest_sha256'] = module.base.digest(path.read_bytes())
+            with self.assertRaisesRegex(RuntimeError, 'frontend_umami_loader_changed'):
                 release.build()
             self.assertEqual(release.commands, [])
 

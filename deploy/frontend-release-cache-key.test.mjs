@@ -29,7 +29,7 @@ test('exact-input key reuses unrelated edits but separates recipe, layout and an
     'openwebui-profile-overlay/feature/apply.py', 'upstream.lock.json'
   ]) set(input, 'first');
   const baseline = commit('build');
-  const key = (revision, trafficAnalytics = false) => releaseCacheKey({ cwd, revision, trafficAnalytics });
+  const key = (revision, umamiEnabled = false) => releaseCacheKey({ cwd, revision, umamiEnabled });
   assert.notEqual(key(baseline), key(baseline, true));
   assert.match(key(baseline), /^chat-public-frontend-v1-[a-f0-9]{64}$/);
 

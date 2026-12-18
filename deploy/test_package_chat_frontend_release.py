@@ -21,7 +21,7 @@ class PackageTests(unittest.TestCase):
         checkout = root / "reviewed-source"
         checkout.mkdir()
         recipe = json.loads((ROOT / "deploy/frontend-release-recipe.json").read_bytes())
-        loader = "openwebui-profile-overlay/traffic-analytics/loader.js"
+        loader = "openwebui-profile-overlay/umami/loader.js"
         manifests = {layer: f"openwebui-profile-overlay/{layer}/manifest.json" for layer in recipe["feature_order"]}
         for file in (
             "deploy/frontend-release-recipe.json",
@@ -54,8 +54,8 @@ class PackageTests(unittest.TestCase):
         manifest = {key: value for key, value in recipe.items() if key not in {"schema", "backend_contract_sha256"}}
         manifest.update(
             feature_manifests={layer: module.sha256(checkout / name) for layer, name in manifests.items()},
-            traffic_analytics_enabled=True,
-            traffic_loader_sha256=module.sha256(checkout / loader),
+            umami_enabled=True,
+            umami_loader_sha256=module.sha256(checkout / loader),
             files={name: hashlib.sha256(value).hexdigest() for name, value in files.items()},
         )
         (build / "frontend-build-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

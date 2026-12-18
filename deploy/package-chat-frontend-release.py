@@ -56,8 +56,10 @@ def package(checkout, build, output, revision, *, gemini_live=False):
     receipt = output / "release-receipt.json"
     if archive.exists() or receipt.exists():
         raise ValueError("frontend_release_output_exists")
-    # 和现有公开验证走同一入口；线上流量脚本保留。非生产 analytics=false 构建仍可独立使用。
-    verify = ["node", "deploy/build-chat-frontend.mjs", "--verify-public", str(build), "--traffic-analytics"]
+    # 发布包与访问统计解耦；开关关闭时仍须验证完整的公开网页。
+    verify = ["node", "deploy/build-chat-frontend.mjs", "--verify-public", str(build)]
+    if json.loads((build / "frontend-build-manifest.json").read_bytes()).get("umami_enabled") is True:
+        verify.append("--umami")
     if gemini_live:
         verify.append("--gemini-live")
     subprocess.run(verify, cwd=checkout, check=True)

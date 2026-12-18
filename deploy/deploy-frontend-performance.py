@@ -62,10 +62,12 @@ class FrontendOnlyRelease(base.Release):
         base.check(recipe.get('backend_contract_sha256') ==
                    base.digest(json.dumps(backend, separators=(',', ':'), ensure_ascii=False).encode()),
                    'frontend_release_backend_contract_changed')
-        loader = base.digest((self.source / 'openwebui-profile-overlay/traffic-analytics/loader.js').read_bytes())
-        base.check(manifest.get('traffic_analytics_enabled') is True and
-                   manifest.get('traffic_loader_sha256') == loader == manifest['files'].get('static/loader.js') ==
-                   self.s['expected_source'].get('build/static/loader.js'), 'frontend_traffic_loader_changed')
+        # 候选只允许原生空槽或当前提交的 Umami 入口；旧镜像的脚本不能作为新包的来源。
+        loader = base.digest(b'')
+        if manifest.get('umami_enabled') is True:
+            loader = base.digest((self.source / 'openwebui-profile-overlay/umami/loader.js').read_bytes())
+            base.check(manifest.get('umami_loader_sha256') == loader, 'frontend_umami_loader_changed')
+        base.check(manifest['files'].get('static/loader.js') == loader, 'frontend_umami_loader_changed')
 
     def build(self):
         """使用已打包的公开目录叠加当前镜像 ID；拒绝调试目录、任意 Dockerfile 和不完整清单。"""

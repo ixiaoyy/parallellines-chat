@@ -9,8 +9,8 @@ on:
       - 'upstream.lock.json'
   workflow_dispatch:
     inputs:
-      traffic_analytics:
-        description: Build the deployable archive with the current site loader
+      deployment_package:
+        description: Prepare a deployable archive in addition to the browser artifact
         required: false
         type: boolean
         default: false
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chat-frontend-bundle-${{ inputs.traffic_analytics || github.event_name == 'push' }}
+  group: chat-frontend-bundle-${{ inputs.deployment_package || github.event_name == 'push' }}
   cancel-in-progress: false
 
 jobs:
@@ -76,12 +76,12 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       FRONTEND_BUILD_HEAP_MB: '8192'
-      TRAFFIC_ANALYTICS: ${{ inputs.traffic_analytics || github.event_name == 'push' }}
+      UMAMI_ENABLED: ${{ vars.VITE_UMAMI_ANALYTICS_ENABLED == 'true' && 'true' || 'false' }}
     steps:
       - name: Require the supported production frontend package for Release
-        if: inputs.publish_release && (!inputs.traffic_analytics || inputs.gemini_live)
+        if: inputs.publish_release && (!inputs.deployment_package || inputs.gemini_live)
         run: |
-          echo 'Release publishing requires traffic_analytics=true and gemini_live=false.' >&2
+          echo 'Release publishing requires deployment_package=true and gemini_live=false.' >&2
           exit 1
 
       - name: Check out the reviewed Chat commit
@@ -99,11 +99,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          key=$(node deploy/frontend-release-cache-key.mjs "$GITHUB_SHA" "$TRAFFIC_ANALYTICS")
+          key=$(node deploy/frontend-release-cache-key.mjs "$GITHUB_SHA" "$UMAMI_ENABLED")
           printf "key=%s\n" "$key" >> "$GITHUB_OUTPUT"
 
       - name: Require a deployment package for Gemini
-        if: ${{ inputs.gemini_live && !inputs.traffic_analytics }}
+        if: ${{ inputs.gemini_live && !inputs.deployment_package }}
         run: exit 1
 
       - name: Restore verified public bundle for unchanged inputs
@@ -117,7 +117,7 @@ jobs:
           key: ${{ steps.inputs.outputs.key }}
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        if: steps.frontend-cache.outputs.cache-hit != 'true' || inputs.traffic_analytics || github.event_name == 'push'
+        if: steps.frontend-cache.outputs.cache-hit != 'true' || inputs.deployment_package || github.event_name == 'push'
         with:
           python-version: '3.12'
 
@@ -180,8 +180,8 @@ jobs:
           set -euo pipefail
           # 纯前端模式不应用后端；直接走统一入口，不执行会下载 Pyodide 的 npm build。
           EXTRA_ARGS=()
-          if [ "$TRAFFIC_ANALYTICS" = "true" ]; then
-            EXTRA_ARGS+=(--traffic-analytics)
+          if [ "$UMAMI_ENABLED" = "true" ]; then
+            EXTRA_ARGS+=(--umami)
           fi
           MODE=(--frontend-only --release)
           if [ '${{ inputs.gemini_live }}' = 'true' ]; then
@@ -192,15 +192,15 @@ jobs:
             "${MODE[@]}" "${EXTRA_ARGS[@]}"
 
       - name: Verify the original public build without copying it
-        if: github.event_name == 'workflow_dispatch' && !inputs.traffic_analytics
+        if: github.event_name == 'workflow_dispatch' && !inputs.deployment_package
         run: |
           set -euo pipefail
           VERIFY_ARGS=()
-          if [[ "$TRAFFIC_ANALYTICS" == true ]]; then VERIFY_ARGS+=(--traffic-analytics); fi
+          if [[ "$UMAMI_ENABLED" == true ]]; then VERIFY_ARGS+=(--umami); fi
           node deploy/build-chat-frontend.mjs --verify-public "$RUNNER_TEMP/chat-frontend-build" "${VERIFY_ARGS[@]}"
 
       - name: Verify and package the Chat-only production artifact
-        if: inputs.traffic_analytics || github.event_name == 'push'
+        if: inputs.deployment_package || github.event_name == 'push'
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/chat-frontend-deploy"
@@ -210,7 +210,7 @@ jobs:
             "$RUNNER_TEMP/chat-frontend-deploy" "$GITHUB_SHA" "${ARGS[@]}"
 
       - name: Hand off the verified deployment package
-        if: inputs.traffic_analytics || github.event_name == 'push'
+        if: inputs.deployment_package || github.event_name == 'push'
         id: deploy-bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -265,7 +265,7 @@ jobs:
     if: >-
       always() && github.repository == 'ixiaoyy/parallellines-chat' && github.ref == 'refs/heads/main' &&
       needs.bundle.result == 'success' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.traffic_analytics && !inputs.gemini_live) ||
+      ((github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.deployment_package && !inputs.gemini_live) ||
        (github.event_name == 'push' && needs.scope.outputs.frontend == 'true'))
     needs: [bundle, scope]
     runs-on: ubuntu-24.04

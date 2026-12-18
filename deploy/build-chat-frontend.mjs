@@ -39,30 +39,30 @@ const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex'
 const SINGLE_APPLY = new Set(['frontend-performance', 'frontend-bootstrap', 'frontend-silent-recovery']);
 const MIXED_OVERLAYS = new Set(['unified-login', 'personal-connections', 'gemini-live-preview']);
 const isBackend = (relative) => relative.startsWith('backend/');
-const publicMetadata = (featureOrder, hashes, trafficLoaderSha = null) => ({
+const publicMetadata = (featureOrder, hashes, umamiLoaderSha = null) => ({
 	upstream_commit: UPSTREAM_COMMIT,
 	feature_order: featureOrder,
 	feature_manifests: hashes,
 	preserved_runtime: releaseRecipe.preserved_runtime,
-	...(trafficLoaderSha
-		? { traffic_analytics_enabled: true, traffic_loader_sha256: trafficLoaderSha }
+	...(umamiLoaderSha
+		? { umami_enabled: true, umami_loader_sha256: umamiLoaderSha }
 		: {})
 });
 
-export function readTrafficLoaderBytes(repositoryRoot = REPO_ROOT) {
-	const loaderPath = path.join(repositoryRoot, 'openwebui-profile-overlay', 'traffic-analytics', 'loader.js');
+export function readUmamiLoaderBytes(repositoryRoot = REPO_ROOT) {
+	const loaderPath = path.join(repositoryRoot, 'openwebui-profile-overlay', 'umami', 'loader.js');
 	if (!fs.existsSync(loaderPath)) {
-		throw new Error('traffic_loader_source_missing');
+		throw new Error('umami_loader_source_missing');
 	}
 	const bytes = fs.readFileSync(loaderPath);
 	if (bytes.length === 0) {
-		throw new Error('traffic_loader_source_empty');
+		throw new Error('umami_loader_source_empty');
 	}
 	return bytes;
 }
 
-/** 仅在显式开启 --traffic-analytics 时填充原生空 loader 槽，不覆盖已有定制。 */
-export function applyTrafficAnalyticsLoader(builtDirectory, repositoryRoot = REPO_ROOT, enabled = false) {
+/** 仅在显式开启 --umami 时填充原生空 loader 槽，不覆盖已有定制。 */
+export function applyUmamiLoader(builtDirectory, repositoryRoot = REPO_ROOT, enabled = false) {
 	if (!enabled) return null;
 	const indexPath = path.join(builtDirectory, 'index.html');
 	const targetPath = path.join(builtDirectory, 'static', 'loader.js');
@@ -77,7 +77,7 @@ export function applyTrafficAnalyticsLoader(builtDirectory, repositoryRoot = REP
 	if (!fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
 		throw new Error('native_loader_slot_missing');
 	}
-	const loaderBytes = readTrafficLoaderBytes(repositoryRoot);
+	const loaderBytes = readUmamiLoaderBytes(repositoryRoot);
 	const previous = fs.readFileSync(targetPath);
 	if (previous.length > 0 && !previous.equals(loaderBytes)) {
 		throw new Error('native_loader_slot_not_empty_preserve_existing_customization');
@@ -93,7 +93,7 @@ export function parseCliArgs(argv) {
 	let prepared = false;
 	let dryRun = false;
 	let frontendOnly = false;
-	let trafficAnalytics = false;
+	let umamiEnabled = false;
 	let release = false;
 	let features = null;
 	let extend = [];
@@ -109,8 +109,8 @@ export function parseCliArgs(argv) {
 			frontendOnly = true;
 		} else if (arg === '--release') {
 			release = true;
-		} else if (arg === '--traffic-analytics') {
-			trafficAnalytics = true;
+		} else if (arg === '--umami') {
+			umamiEnabled = true;
 		} else if (arg === '--features') {
 			const next = argv[++i];
 			if (!next) throw new Error('missing_features_value');
@@ -151,7 +151,7 @@ export function parseCliArgs(argv) {
 	}
 
 	if (!dryRun && positionals.length !== 2) {
-		throw new Error('usage: node deploy/build-chat-frontend.mjs <SOURCE> <OUTPUT> [--frontend-only] [--prepared] [--traffic-analytics] [--from-feature <name>] [--release | --features a,b | --extend x,y] [--dry-run]');
+		throw new Error('usage: node deploy/build-chat-frontend.mjs <SOURCE> <OUTPUT> [--frontend-only] [--prepared] [--umami] [--from-feature <name>] [--release | --features a,b | --extend x,y] [--dry-run]');
 	}
 	if (dryRun && positionals.length > 2) {
 		throw new Error('too_many_positional_args');
@@ -166,7 +166,7 @@ export function parseCliArgs(argv) {
 		throw new Error('output_exists_preserve_artifact');
 	}
 
-	return { source, output, prepared, dryRun, frontendOnly, trafficAnalytics, featureOrder, fromFeature };
+	return { source, output, prepared, dryRun, frontendOnly, umamiEnabled, featureOrder, fromFeature };
 }
 
 export function resolveFeatureChain({ features = null, extend = [] } = {}) {
@@ -295,21 +295,21 @@ export function prepareUnifiedFrontend(options, repositoryRoot, specs) {
 }
 
 /** 在上传前或下载后用同一发布来源链校验两项公开输入，不处理同目录的其他构建输出。 */
-export function verifyReleaseFrontend(output, repositoryRoot = REPO_ROOT, { trafficAnalytics = false, geminiLive = false } = {}) {
+export function verifyReleaseFrontend(output, repositoryRoot = REPO_ROOT, { umamiEnabled = false, geminiLive = false } = {}) {
 	const featureOrder = geminiLive ? [...RELEASE_FEATURE_ORDER, 'gemini-live-preview'] : RELEASE_FEATURE_ORDER;
 	const { hashes } = loadOverlaySpecs(repositoryRoot, featureOrder);
-	const trafficLoaderSha = trafficAnalytics ? sha256(readTrafficLoaderBytes(repositoryRoot)) : null;
+	const umamiLoaderSha = umamiEnabled ? sha256(readUmamiLoaderBytes(repositoryRoot)) : null;
 	return verifyPublicFrontend({
 		publicDirectory: path.join(output, 'frontend-build'),
 		manifestPath: path.join(output, 'frontend-build-manifest.json'),
-		metadata: publicMetadata(featureOrder, hashes, trafficLoaderSha)
+		metadata: publicMetadata(featureOrder, hashes, umamiLoaderSha)
 	});
 }
 
 export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 	const options = parseCliArgs(argv);
 	const specs = loadOverlaySpecs(repositoryRoot, options.featureOrder, options.fromFeature);
-	const trafficLoaderSha = options.trafficAnalytics ? sha256(readTrafficLoaderBytes(repositoryRoot)) : null;
+	const umamiLoaderSha = options.umamiEnabled ? sha256(readUmamiLoaderBytes(repositoryRoot)) : null;
 
 	if (options.dryRun) {
 		if (options.source) {
@@ -326,8 +326,8 @@ export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 			apply_from: options.fromFeature || options.featureOrder[0],
 			manifest_count: Object.keys(specs.hashes).length,
 			tracked_files: Object.keys(specs.expected).length,
-			traffic_analytics: options.trafficAnalytics,
-			...(trafficLoaderSha ? { traffic_loader_sha256: trafficLoaderSha } : {})
+			umami: options.umamiEnabled,
+			...(umamiLoaderSha ? { umami_loader_sha256: umamiLoaderSha } : {})
 		};
 	}
 
@@ -365,13 +365,13 @@ export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 	}
 
 	const builtDir = path.join(source, 'build');
-	const appliedTrafficSha = applyTrafficAnalyticsLoader(builtDir, repositoryRoot, options.trafficAnalytics);
+	const appliedUmamiSha = applyUmamiLoader(builtDir, repositoryRoot, options.umamiEnabled);
 	const result = packageFrontendBuild({
 		built: builtDir,
 		publicDirectory: path.join(output, 'frontend-build'),
 		debugDirectory: path.join(output, 'frontend-debug'),
 		manifestPath: path.join(output, 'frontend-build-manifest.json'),
-		metadata: publicMetadata(featureOrder, specs.hashes, appliedTrafficSha)
+		metadata: publicMetadata(featureOrder, specs.hashes, appliedUmamiSha)
 	});
 	fs.writeFileSync(path.join(output, '.dockerignore'), privateDebugDockerIgnore, { flag: 'wx' });
 
@@ -380,7 +380,7 @@ export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 		feature_order: featureOrder,
 		file_count: Object.keys(result.manifest.files).length,
 		public_bytes: result.bytes.public,
-		traffic_analytics: options.trafficAnalytics
+		umami: options.umamiEnabled
 	};
 }
 
@@ -388,13 +388,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	const args = process.argv.slice(2);
 	if (args[0] === '--verify-public') {
 		const rest = args.slice(1);
-		const trafficAnalytics = rest.includes('--traffic-analytics');
+		const umamiEnabled = rest.includes('--umami');
 		const geminiLive = rest.includes('--gemini-live');
-		const targets = rest.filter((arg) => arg !== '--traffic-analytics' && arg !== '--gemini-live');
+		const targets = rest.filter((arg) => arg !== '--umami' && arg !== '--gemini-live');
 		if (targets.length !== 1 || targets[0].startsWith('--')) {
-			throw new Error('usage: node deploy/build-chat-frontend.mjs --verify-public <OUTPUT> [--traffic-analytics] [--gemini-live]');
+			throw new Error('usage: node deploy/build-chat-frontend.mjs --verify-public <OUTPUT> [--umami] [--gemini-live]');
 		}
-		console.log(JSON.stringify(verifyReleaseFrontend(targets[0], REPO_ROOT, { trafficAnalytics, geminiLive })));
+		console.log(JSON.stringify(verifyReleaseFrontend(targets[0], REPO_ROOT, { umamiEnabled, geminiLive })));
 	} else {
 		console.log(JSON.stringify(runUnifiedFrontendBuild(args)));
 	}

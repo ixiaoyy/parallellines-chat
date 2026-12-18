@@ -9,9 +9,9 @@ import {
 	RELEASE_FEATURE_ORDER,
 	UPSTREAM_COMMIT,
 	UPSTREAM_VERSION,
-	applyTrafficAnalyticsLoader,
+	applyUmamiLoader,
 	parseCliArgs,
-	readTrafficLoaderBytes,
+	readUmamiLoaderBytes,
 	resolveFeatureChain,
 	loadOverlaySpecs,
 	runUnifiedFrontendBuild
@@ -75,20 +75,20 @@ test('dry-run succeeds against real repository manifests without invoking Vite',
 	assert.equal(summary.version, UPSTREAM_VERSION);
 	assert.equal(summary.upstream_commit, UPSTREAM_COMMIT);
 	assert.equal(summary.manifest_count, 8);
-	assert.equal(summary.traffic_analytics, false);
+	assert.equal(summary.umami, false);
 	assert.ok(summary.tracked_files > 0);
 });
 
-test('unified build consolidates opt-in --traffic-analytics loader without ad-hoc Dockerfile', () => {
+test('unified build consolidates opt-in --umami loader without ad-hoc Dockerfile', () => {
 	assert.equal(
-		fs.existsSync(path.join(REPO_ROOT, 'openwebui-profile-overlay', 'Dockerfile.traffic-analytics')),
+		fs.existsSync(path.join(REPO_ROOT, 'openwebui-profile-overlay', 'Dockerfile.umami')),
 		false
 	);
-	const summary = runUnifiedFrontendBuild(['--dry-run', '--traffic-analytics'], REPO_ROOT);
-	assert.equal(summary.traffic_analytics, true);
-	assert.match(summary.traffic_loader_sha256, /^[a-f0-9]{64}$/);
+	const summary = runUnifiedFrontendBuild(['--dry-run', '--umami'], REPO_ROOT);
+	assert.equal(summary.umami, true);
+	assert.match(summary.umami_loader_sha256, /^[a-f0-9]{64}$/);
 
-	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-chat-traffic-'));
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-chat-umami-'));
 	try {
 		const staticDir = path.join(tmp, 'static');
 		fs.mkdirSync(staticDir, { recursive: true });
@@ -96,21 +96,21 @@ test('unified build consolidates opt-in --traffic-analytics loader without ad-ho
 		fs.writeFileSync(path.join(staticDir, 'loader.js'), '');
 
 		// Disabled mode leaves the slot empty
-		assert.equal(applyTrafficAnalyticsLoader(tmp, REPO_ROOT, false), null);
+		assert.equal(applyUmamiLoader(tmp, REPO_ROOT, false), null);
 		assert.equal(fs.readFileSync(path.join(staticDir, 'loader.js'), 'utf8'), '');
 
 		// Enabled mode fills the empty slot with loader.js
-		const digest = applyTrafficAnalyticsLoader(tmp, REPO_ROOT, true);
-		assert.equal(digest, summary.traffic_loader_sha256);
-		assert.deepEqual(fs.readFileSync(path.join(staticDir, 'loader.js')), readTrafficLoaderBytes(REPO_ROOT));
+		const digest = applyUmamiLoader(tmp, REPO_ROOT, true);
+		assert.equal(digest, summary.umami_loader_sha256);
+		assert.deepEqual(fs.readFileSync(path.join(staticDir, 'loader.js')), readUmamiLoaderBytes(REPO_ROOT));
 
 		// Idempotent re-apply succeeds
-		assert.equal(applyTrafficAnalyticsLoader(tmp, REPO_ROOT, true), digest);
+		assert.equal(applyUmamiLoader(tmp, REPO_ROOT, true), digest);
 
 		// Foreign customization in slot is rejected
 		fs.writeFileSync(path.join(staticDir, 'loader.js'), '// custom\n');
 		assert.throws(
-			() => applyTrafficAnalyticsLoader(tmp, REPO_ROOT, true),
+			() => applyUmamiLoader(tmp, REPO_ROOT, true),
 			/native_loader_slot_not_empty_preserve_existing_customization/
 		);
 	} finally {

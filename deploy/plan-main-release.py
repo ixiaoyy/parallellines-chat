@@ -35,7 +35,7 @@ def classify(paths):
                       'openwebui-profile-overlay/main_model_silent_recovery.py', 'openwebui-profile-overlay/main_profile_sync.py',
                       'openwebui-profile-overlay/frontend-silent-recovery/apply_backend.py'}:
             backend = True
-        elif path.startswith('openwebui-profile-overlay/traffic-analytics/'):
+        elif path.startswith(('openwebui-profile-overlay/umami/', 'openwebui-profile-overlay/traffic-analytics/')):
             frontend = True
         elif path.startswith('identity-bridge/'):
             # 签发服务由 component-main.yml 独立处理，混合提交不阻断 Chat。
