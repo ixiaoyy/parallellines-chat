@@ -1,0 +1,37 @@
+{
+  "upstream_version": "0.12.5",
+  "upstream_commit": "f7ac7ee10962ddec0017f5c29b6740d9b9c5faca",
+  "feature_order": [
+    "frontend-performance",
+    "frontend-bootstrap",
+    "frontend-auth-recovery",
+    "frontend-silent-recovery",
+    "unified-login",
+    "personal-connections",
+    "frontend-i18n",
+    "frontend-chat-rooms",
+    "frontend-chat-error-guidance",
+    "frontend-model-capabilities",
+    "frontend-config-preload",
+    "frontend-home-startup",
+    "frontend-comfort-ui"
+  ],
+  "files": {
+    "src/app.html": {
+      "before_sha256": "9d3146f0166c52f8104e0320c5cea05e5de3a2ba0315ba174b72ceb7788bf162",
+      "after_sha256": "afa24e3ef8414667ae0954a861ff2a7e9074e1e827f75a6c1d1eea549a4360a5"
+    },
+    "src/routes/+layout.svelte": {
+      "before_sha256": "d82955d21333f62c7368345b932e9edec25933af4c85db0e989a5fc6df421d59",
+      "after_sha256": "b2fdbed0e79b6091431184350ae47a237d043bf3aadf5e056e034eee30ed891e"
+    },
+    "src/lib/components/common/InterfaceSettings.svelte": {
+      "before_sha256": "0ebfc661015c47b7d6608c44ec9ef0d6aaff37a5e9404592c0f69313157fece2",
+      "after_sha256": "539708452b01fe0a157aa2a33a2861ead8911591f7897621fadd1f409c58fb09"
+    },
+    "src/lib/styles/comfort-ui.css": {
+      "before_sha256": null,
+      "after_sha256": "4ea095f1d82db45f79cd680979746e99b19091f5fa63c30565e8117c3b99639c"
+    }
+  }
+}

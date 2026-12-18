@@ -13,7 +13,8 @@
     "frontend-chat-error-guidance",
     "frontend-model-capabilities",
     "frontend-config-preload",
-    "frontend-home-startup"
+    "frontend-home-startup",
+    "frontend-comfort-ui"
   ],
   "preserved_runtime": ["pyodide/"],
   "backend_contract_sha256": "19127c78f17d3c468f3167950bcb311db608cb1b8559e04098b3e4bac5cf429a"

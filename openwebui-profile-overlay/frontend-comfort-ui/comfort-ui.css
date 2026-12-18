@@ -1,0 +1,317 @@
+/*
+ * ParallelLines Chat — Comfort UI Theme Layer
+ * Inspired by calm desktop studio chat ergonomics: warm-neutral framing,
+ * crisp 1px hairlines, generous reading rhythm, and zero-clutter composer.
+ *
+ * Scoped strictly to `html.pl-comfort-ui:not(.her)` so users can toggle back
+ * to the classic Open WebUI interface anytime in Settings -> Interface.
+ * Preserves all Open WebUI branding, accessibility high-contrast overrides,
+ * and responsive mobile layouts.
+ */
+
+html.pl-comfort-ui:not(.her) {
+	--pl-canvas: #ffffff;
+	--pl-sidebar: #f6f6f8;
+	--pl-surface-subtle: #f4f5f8;
+	--pl-surface-elevated: #ffffff;
+	--pl-surface-hover: #eceef3;
+	--pl-border: #e8eaef;
+	--pl-border-strong: #d5d9e2;
+	--pl-ink: #1f2329;
+	--pl-ink-secondary: #4e5665;
+	--pl-ink-muted: #7c8391;
+	--pl-accent: #2563eb;
+	--pl-accent-soft: rgba(37, 99, 235, 0.08);
+	--pl-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.045), 0 0 0 1px rgba(15, 23, 42, 0.03);
+	--pl-shadow-composer: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
+	--pl-shadow-composer-focus: 0 6px 22px rgba(15, 23, 42, 0.075), 0 0 0 3px rgba(37, 99, 235, 0.08);
+	--pl-scrollbar: rgba(124, 131, 145, 0.34);
+	--pl-scrollbar-hover: rgba(124, 131, 145, 0.54);
+	--font-sans:
+		var(--app-font-family, -apple-system), BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+		'Microsoft YaHei', 'Inter', 'Vazirmatn', ui-sans-serif, system-ui, 'Segoe UI', Roboto,
+		'Noto Sans SC', sans-serif;
+}
+
+html.pl-comfort-ui.dark:not(.her) {
+	--pl-canvas: #191a1e;
+	--pl-sidebar: #131418;
+	--pl-surface-subtle: #22242a;
+	--pl-surface-elevated: #23252c;
+	--pl-surface-hover: rgba(255, 255, 255, 0.065);
+	--pl-border: #282b33;
+	--pl-border-strong: #373b46;
+	--pl-ink: #e8eaef;
+	--pl-ink-secondary: #b1b6c2;
+	--pl-ink-muted: #7c8291;
+	--pl-accent: #60a5fa;
+	--pl-accent-soft: rgba(96, 165, 250, 0.14);
+	--pl-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+	--pl-shadow-composer: 0 4px 16px rgba(0, 0, 0, 0.24);
+	--pl-shadow-composer-focus: 0 8px 26px rgba(0, 0, 0, 0.36), 0 0 0 3px rgba(96, 165, 250, 0.14);
+	--pl-scrollbar: rgba(160, 166, 180, 0.24);
+	--pl-scrollbar-hover: rgba(160, 166, 180, 0.44);
+}
+
+html.pl-comfort-ui:not(.her) body {
+	background-color: var(--pl-canvas);
+	color: var(--pl-ink);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	text-rendering: optimizeLegibility;
+}
+
+/* Main workspace surface */
+html.pl-comfort-ui:not(.her) #chat-container,
+html.pl-comfort-ui:not(.her) main {
+	background-color: var(--pl-canvas);
+}
+
+/* Sidebar & collapsed desktop rail: warm-neutral panel with crisp 1px hairline */
+html.pl-comfort-ui:not(.her) #sidebar {
+	background-color: var(--pl-sidebar) !important;
+	border-inline-end: 1px solid var(--pl-border) !important;
+}
+
+html.pl-comfort-ui:not(.her) #sidebar #sidebar-chat-item {
+	border-radius: 10px;
+	padding-block: calc(7px * var(--app-text-scale, 1));
+	padding-inline: calc(10px * var(--app-text-scale, 1));
+	margin-block: 1px;
+	border: 1px solid transparent;
+	transition:
+		background-color 140ms ease,
+		border-color 140ms ease,
+		box-shadow 140ms ease,
+		color 140ms ease;
+}
+
+html.pl-comfort-ui:not(.her):not(.high-contrast) #sidebar #sidebar-chat-item:hover {
+	background-color: var(--pl-surface-hover);
+}
+
+html.pl-comfort-ui:not(.her) #sidebar #sidebar-chat-item.selected {
+	background-color: var(--pl-surface-elevated) !important;
+	border-color: var(--pl-border);
+	box-shadow: var(--pl-shadow-card);
+	color: var(--pl-ink);
+	font-weight: 500;
+}
+
+html.pl-comfort-ui:not(.her) #sidebar a,
+html.pl-comfort-ui:not(.her) #sidebar button {
+	border-radius: 9px;
+}
+
+/* Sticky top chat header: calm frosted bar with subtle divider when chat is active */
+html.pl-comfort-ui:not(.her) nav.sticky.top-0:has(#navbar-bg-gradient-to-b.visible) {
+	background-color: color-mix(in srgb, var(--pl-canvas) 88%, transparent);
+	backdrop-filter: blur(12px);
+	-webkit-backdrop-filter: blur(12px);
+	border-bottom: 1px solid var(--pl-border);
+	margin-bottom: 0 !important;
+	padding-block: 6px;
+}
+
+html.pl-comfort-ui:not(.her) #navbar-bg-gradient-to-b.visible {
+	opacity: 0;
+}
+
+html.pl-comfort-ui:not(.her) nav.sticky.top-0 h1 {
+	font-weight: 500;
+	letter-spacing: -0.01em;
+	color: var(--pl-ink);
+}
+
+/* Message stream spacing & visual hierarchy */
+html.pl-comfort-ui:not(.her) #messages-container {
+	scroll-behavior: smooth;
+}
+
+html.pl-comfort-ui:not(.her) #messages-container [id^='message-'] {
+	padding-block: 6px;
+}
+
+/* User message bubble: soft warm-tinted card with hairline frame */
+html.pl-comfort-ui:not(.her) .user-message .chat-user .rounded-3xl.bg-gray-50,
+html.pl-comfort-ui:not(.her) .user-message .chat-user .rounded-3xl.dark\:bg-gray-850 {
+	background-color: var(--pl-surface-subtle) !important;
+	border: 1px solid var(--pl-border);
+	border-radius: 14px !important;
+	padding: 10px 16px !important;
+	color: var(--pl-ink);
+}
+
+/* Non-bubble user message: structured left-accented reading block */
+html.pl-comfort-ui:not(.her) .user-message .chat-user > .w-full > .w-full > .rounded-3xl.w-full {
+	background-color: var(--pl-surface-subtle);
+	border-inline-start: 3px solid var(--pl-border-strong);
+	border-radius: 4px 12px 12px 4px !important;
+	padding: 10px 16px !important;
+	margin-block: 2px;
+}
+
+/* Assistant header & model name */
+html.pl-comfort-ui:not(.her) #response-message-model-name {
+	font-size: 0.84rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	color: var(--pl-ink);
+}
+
+html.pl-comfort-ui:not(.her) .assistant-message-profile-image,
+html.pl-comfort-ui:not(.her) .user-message-profile-image {
+	box-shadow: 0 0 0 1px var(--pl-border);
+}
+
+/* Document-grade markdown reading typography */
+html.pl-comfort-ui:not(.her) .markdown-prose {
+	color: var(--pl-ink);
+	line-height: 1.72 !important;
+	letter-spacing: 0.005em;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose p {
+	margin-bottom: 0.78em;
+	line-height: 1.72;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose :is(h1, h2, h3, h4) {
+	color: var(--pl-ink);
+	font-weight: 600;
+	letter-spacing: -0.014em;
+	margin-top: 1.2em;
+	margin-bottom: 0.45em;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose :is(ul, ol) {
+	margin-block: 0.65em;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose li {
+	margin-block: 0.25em;
+	line-height: 1.7;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose a {
+	color: var(--pl-accent);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose blockquote {
+	background-color: var(--pl-surface-subtle);
+	border-inline-start: 3px solid var(--pl-border-strong);
+	border-radius: 0 10px 10px 0;
+	padding: 8px 14px;
+	margin-block: 0.8em;
+	color: var(--pl-ink-secondary);
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose hr {
+	border-color: var(--pl-border);
+	margin-block: 1.25em;
+}
+
+/* Inline code & fenced code blocks */
+html.pl-comfort-ui:not(.her) .codespan,
+html.pl-comfort-ui:not(.her) .markdown-prose :not(pre) > code {
+	background-color: var(--pl-surface-subtle);
+	border: 1px solid var(--pl-border);
+	border-radius: 6px;
+	padding: 0.12em 0.38em;
+	font-size: 0.84em;
+	color: var(--pl-ink);
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose pre {
+	border-radius: 12px;
+	border: 1px solid var(--pl-border);
+}
+
+/* Tables inside responses */
+html.pl-comfort-ui:not(.her) .markdown-prose table {
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid var(--pl-border);
+	border-radius: 10px;
+	overflow: hidden;
+	margin-block: 0.9em;
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose thead th {
+	background-color: var(--pl-surface-subtle);
+	color: var(--pl-ink-secondary);
+	font-weight: 600;
+	border-bottom: 1px solid var(--pl-border);
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose td,
+html.pl-comfort-ui:not(.her) .markdown-prose th {
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--pl-border);
+}
+
+html.pl-comfort-ui:not(.her) .markdown-prose tbody tr:last-child td {
+	border-bottom: none;
+}
+
+/* Collapsible thinking / tool process blocks */
+html.pl-comfort-ui:not(.her) #response-content-container details {
+	background-color: var(--pl-surface-subtle);
+	border: 1px solid var(--pl-border);
+	border-radius: 10px;
+	padding: 6px 12px;
+	margin-block: 0.55em;
+}
+
+html.pl-comfort-ui:not(.her) #response-content-container details > summary {
+	color: var(--pl-ink-secondary);
+	font-size: 0.8125rem;
+	cursor: pointer;
+}
+
+/* Composer: crisp grounded studio input box */
+html.pl-comfort-ui:not(.her) #message-input-container {
+	background-color: var(--pl-surface-elevated) !important;
+	border-radius: 16px !important;
+	border-color: var(--pl-border-strong) !important;
+	box-shadow: var(--pl-shadow-composer) !important;
+	padding-inline: 6px;
+	padding-block: 3px;
+	transition:
+		border-color 160ms ease,
+		box-shadow 160ms ease,
+		background-color 160ms ease;
+}
+
+html.pl-comfort-ui:not(.her) #message-input-container:hover {
+	border-color: color-mix(in srgb, var(--pl-border-strong) 75%, var(--pl-ink-muted)) !important;
+}
+
+html.pl-comfort-ui:not(.her):not(.high-contrast) #message-input-container:focus-within {
+	border-color: color-mix(in srgb, var(--pl-accent) 42%, var(--pl-border-strong)) !important;
+	box-shadow: var(--pl-shadow-composer-focus) !important;
+}
+
+html.pl-comfort-ui:not(.her):not(.high-contrast)
+	.ProseMirror
+	p.is-editor-empty:first-child::before {
+	color: var(--pl-ink-muted);
+}
+
+/* Quiet refined scrollbars */
+html.pl-comfort-ui:not(.her) ::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+
+html.pl-comfort-ui:not(.her) ::-webkit-scrollbar-thumb {
+	background-color: var(--pl-scrollbar);
+	border: none;
+	border-radius: 9999px;
+}
+
+html.pl-comfort-ui:not(.her) ::-webkit-scrollbar-thumb:hover {
+	background-color: var(--pl-scrollbar-hover);
+}
