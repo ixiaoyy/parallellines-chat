@@ -65,6 +65,13 @@ def package(checkout, build, output, revision, *, gemini_live=False):
     manifest = build / "frontend-build-manifest.json"
     manifest_sha = sha256(manifest)
     files = json.loads(manifest.read_bytes())["files"]
+    # 发布前确认 HTML 两个 Svelte 入口都在本批清单内，避免在生产切换后才发现引用残缺。
+    entry = re.compile(rb'(_app/immutable/entry/(?:app|start)\.[A-Za-z0-9_-]+\.js)')
+    html = (public / 'index.html').read_bytes()
+    if b'_app/immutable/entry/' in html:
+        names = {item.decode('ascii') for item in entry.findall(html)}
+        if len(names) != 2 or not names <= files.keys() or {Path(n).name.split('.')[0] for n in names} != {'app', 'start'}:
+            raise ValueError('frontend_release_entry_invalid')
     record = {"schema": 1, "chat_revision": revision, "frontend_manifest_sha256": manifest_sha}
     dockerfile = checkout / "openwebui-profile-overlay/Dockerfile.performance"
     docker_bytes = dockerfile.read_bytes()
