@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+# 使用公开官方基底，不依赖生产容器；网页在独立只读目录，保留原版 Pyodide。
+FROM ghcr.io/open-webui/open-webui:v0.12.5@sha256:0caf3d68199bcd8b7051775778691dfa5f3c8a355d1d6484000171b2974f40f9
+RUN --network=none --mount=type=bind,source=.,target=/overlay,ro \
+    set -eu; cd /overlay; root=/app/backend/open_webui; \
+    cp main_profile_sync.py main_model_auth.py main_model_silent_recovery.py "$root/utils/"; \
+    python -B apply.py "$root"; \
+    python -B initial-responses.py "$root"; \
+    python -B apply_openrouter_free.py "$root"; \
+    python -B apply_model_auth.py "$root"; \
+    python -B frontend-silent-recovery/apply_backend.py "$root"; \
+    python -B unified-login/apply.py /app --backend-only; \
+    python -B personal-connections/apply.py /app --backend-only; \
+    python -B gemini-live-preview/apply.py /app --backend-only; \
+    python -B apply_responses.py "$root"; \
+    cp unified-login/start.sh /app/backend/unified-start.sh
+CMD ["bash", "/app/backend/unified-start.sh"]

@@ -1,0 +1,12 @@
+# 只挂载父目录，Open WebUI 解析后的 live 路径保持不变，发布时交换整个目录。
+services:
+  openwebui:
+    environment:
+      FRONTEND_BUILD_DIR: /srv/chat-ui/live
+    volumes:
+      - type: bind
+        source: /data/services/parallellines-chat/ui
+        target: /srv/chat-ui
+        read_only: true
+        bind:
+          create_host_path: false
