@@ -6,7 +6,6 @@ on:
     paths:
       - 'openwebui-profile-overlay/**'
       - 'deploy/**'
-      - 'identity-bridge/**'
       - 'upstream.lock.json'
   workflow_dispatch:
     inputs:

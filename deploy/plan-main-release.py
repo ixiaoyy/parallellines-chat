@@ -38,7 +38,8 @@ def classify(paths):
         elif path.startswith('openwebui-profile-overlay/traffic-analytics/'):
             frontend = True
         elif path.startswith('identity-bridge/'):
-            raise ValueError('Shared identity changes require the issuer release, not the Chat service')
+            # 签发服务由 component-main.yml 独立处理，混合提交不阻断 Chat。
+            continue
         elif path.startswith('openwebui-profile-overlay/') or path == 'upstream.lock.json':
             raise ValueError('Unclassified runtime change: review the Chat release recipe')
     return frontend, backend

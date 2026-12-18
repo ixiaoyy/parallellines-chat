@@ -1,0 +1,24 @@
+name: Deliver issuer on main
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/component-main.yml'
+      - 'identity-bridge/**'
+      - '!identity-bridge/test/**'
+      - '!identity-bridge/**/*.md'
+permissions: {}
+jobs:
+  dispatch:
+    if: github.repository == 'ixiaoyy/parallellines-chat' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Request the pinned service at the authenticated push revision
+        env:
+          GH_TOKEN: ${{ secrets.CHAT_WORKFLOW_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          timeout 35 gh workflow run component-images.yml --repo ixiaoyy/ParallelLines --ref main \
+            -f component=issuer -f revision="$GITHUB_SHA" -f source_run="$GITHUB_RUN_ID"
