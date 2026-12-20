@@ -7,8 +7,14 @@ import sys
 
 CONVERTER_SHA256 = '387ee56a1a25050ee2570def60a0deb57d51a310bec930105381c83cfe3e4ceb'
 MARKER = "    responses_payload = {**payload, 'input': input_items}\n"
+PLATFORM_MODELS = ('gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra')
+PREVIOUS_MODELS = {
+    '54d2186bca615baefb52ecbecce46b39152a7779aa1043d9f194df358c3e559e': PLATFORM_MODELS[:3],
+    'ef343df3dc29eb865fa63c19b12912287f2008f634354d0f43162b59cb277da6': PLATFORM_MODELS[:5],
+    # Gemini 叠加镜像中的 6.2 转换入口使用同一型号条件；其余转换逻辑保持原样。
+    'd98cfd676b1299ba22ced38875e286a5d39170ae684506e1d0a20ef40856ef61': PLATFORM_MODELS[:5],
+}
 NORMALIZE = '''
-    if responses_payload.get('model') in ('gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'):
         # 平台模型保留用户选择的推理级别；原生 reasoning.effort 优先于旧参数。
         if 'reasoning_effort' in responses_payload:
             effort = responses_payload.pop('reasoning_effort')
@@ -41,13 +47,18 @@ def patch(source):
     original = ast.get_source_segment(source, nodes[0])
     digest = hashlib.sha256(original.encode('utf-8')).hexdigest()
     # 已发布镜像带有旧版转换逻辑；只在完整函数匹配时扩展模型，不重复插入转换段。
-    if digest == '54d2186bca615baefb52ecbecce46b39152a7779aa1043d9f194df358c3e559e':
-        return source.replace(original, original.replace("'gpt-6.1-sol'):", "'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'):", 1), 1)
-    if digest != CONVERTER_SHA256:
+    condition = f"    if responses_payload.get('model') in {PLATFORM_MODELS}:"
+    if digest in PREVIOUS_MODELS:
+        previous_condition = f"    if responses_payload.get('model') in {PREVIOUS_MODELS[digest]}:"
+        if original.count(previous_condition) != 1:
+            raise ValueError('reviewed converter model condition changed')
+        replacement = original.replace(previous_condition, condition, 1)
+    elif digest != CONVERTER_SHA256:
         raise ValueError('native Responses converter differs from reviewed v0.12.5 source')
-    if original.count(MARKER) != 1:
+    elif original.count(MARKER) != 1:
         raise ValueError('native Responses payload marker changed')
-    replacement = original.replace(MARKER, MARKER + NORMALIZE, 1)
+    else:
+        replacement = original.replace(MARKER, MARKER + '\n' + condition + NORMALIZE, 1)
     start = sum(len(line) for line in source.splitlines(keepends=True)[:nodes[0].lineno - 1])
     return source[:start] + replacement + source[start + len(original):]
 
