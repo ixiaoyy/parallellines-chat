@@ -183,19 +183,16 @@ jobs:
           if [ "$UMAMI_ENABLED" = "true" ]; then
             EXTRA_ARGS+=(--umami)
           fi
-          MODE=(--frontend-only --release)
-          if [ '${{ inputs.gemini_live }}' = 'true' ]; then
-            ORDER="$(node --input-type=module -e "import { RELEASE_FEATURE_ORDER } from './deploy/build-chat-frontend.mjs'; console.log([...RELEASE_FEATURE_ORDER,'gemini-live-preview'].join(','))")"
-            MODE=(--frontend-only --features "$ORDER")
-          fi
+          # 常规前端保留已部署的管理员视频入口；gemini_live 只决定是否另打后端安装包。
+          ORDER="$(node --input-type=module -e "import { RELEASE_FEATURE_ORDER } from './deploy/build-chat-frontend.mjs'; console.log([...RELEASE_FEATURE_ORDER,'gemini-live-preview'].join(','))")"
           node deploy/build-chat-frontend.mjs .build/locked-openwebui "$RUNNER_TEMP/chat-frontend-build" \
-            "${MODE[@]}" "${EXTRA_ARGS[@]}"
+            --frontend-only --features "$ORDER" "${EXTRA_ARGS[@]}"
 
       - name: Verify the original public build without copying it
         if: github.event_name == 'workflow_dispatch' && !inputs.deployment_package
         run: |
           set -euo pipefail
-          VERIFY_ARGS=()
+          VERIFY_ARGS=(--gemini-live)
           if [[ "$UMAMI_ENABLED" == true ]]; then VERIFY_ARGS+=(--umami); fi
           node deploy/build-chat-frontend.mjs --verify-public "$RUNNER_TEMP/chat-frontend-build" "${VERIFY_ARGS[@]}"
 

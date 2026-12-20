@@ -225,8 +225,10 @@ export function loadOverlaySpecs(repositoryRoot, featureOrder, fromFeature = nul
 	}
 
 	// 纯前端发布允许追加浏览器补丁，但不能把新的后端前置悄悄带进同一发布配方。
-	if (JSON.stringify(featureOrder) === JSON.stringify(RELEASE_FEATURE_ORDER)) {
-		const backend = featureOrder.flatMap(name => {
+	// Gemini 作为已部署的独立尾层，仍须验收之前的完整公共后端合同。
+	const baseOrder = featureOrder.at(-1) === 'gemini-live-preview' ? featureOrder.slice(0, -1) : featureOrder;
+	if (JSON.stringify(baseOrder) === JSON.stringify(RELEASE_FEATURE_ORDER)) {
+		const backend = baseOrder.flatMap(name => {
 			const layer = manifests[name];
 			const paths = Object.fromEntries(Object.entries(layer.files ?? {}).filter(([relative]) => relative.startsWith('backend/')));
 			for (const [relative, pair] of Object.entries(layer.backend ?? {})) paths['backend/open_webui/' + relative] = pair;

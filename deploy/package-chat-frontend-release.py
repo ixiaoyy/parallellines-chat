@@ -58,9 +58,11 @@ def package(checkout, build, output, revision, *, gemini_live=False):
         raise ValueError("frontend_release_output_exists")
     # 发布包与访问统计解耦；开关关闭时仍须验证完整的公开网页。
     verify = ["node", "deploy/build-chat-frontend.mjs", "--verify-public", str(build)]
-    if json.loads((build / "frontend-build-manifest.json").read_bytes()).get("umami_enabled") is True:
+    metadata = json.loads((build / "frontend-build-manifest.json").read_bytes())
+    if metadata.get("umami_enabled") is True:
         verify.append("--umami")
-    if gemini_live:
+    # 只读前端也需验证视频入口完整来源链；仅显式混合包才附带后端安装材料。
+    if gemini_live or metadata.get("feature_order", [])[-1:] == ["gemini-live-preview"]:
         verify.append("--gemini-live")
     subprocess.run(verify, cwd=checkout, check=True)
     public = build / "frontend-build"
