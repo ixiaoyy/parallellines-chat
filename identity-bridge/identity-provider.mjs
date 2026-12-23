@@ -1,5 +1,6 @@
 import Provider, { interactionPolicy, errors } from 'oidc-provider';
-import { createMainBridge, MainAuthorityError } from './main-bridge.mjs';
+import { randomBytes } from 'node:crypto';
+import { createMainBridge, mainSessionCookie, MainAuthorityError } from './main-bridge.mjs';
 import { renderLoginFailure, loginFailureLanguage, loginFailureTarget } from './error-page.mjs';
 import { profileEmailForClient, requireMainProfile } from './main-profile.mjs';
 import { createRelyingPartySessions } from './rp-session.mjs';
@@ -34,8 +35,56 @@ function replyFinishFailure(req, res, code, retryUrl = '/') {
   });
   res.end(page.html);
 }
-async function finishBody(req) {
+/** 只接管标准 Chat 登录，不能替其他客户端、静默恢复或额外身份挑战做决定。 */
+function isChatLogin(interaction, client) {
+  const params = interaction?.params;
+  return client?.clientId === 'parallellines-openwebui' && params?.client_id === client.clientId &&
+    params.redirect_uri === client.callbackUri && params.response_type === 'code' &&
+    params.prompt === 'consent' && params.code_challenge_method === 'S256' &&
+    params.state && params.nonce && params.scope?.split(' ').includes('openid') && interaction.prompt?.name === 'login' &&
+    !interaction.result && !interaction.lastSubmission && interactionIdPattern.test(interaction.uid);
+}
+
+/** 在发行方生成交互及签名 Cookie 后直接展示同源提交页，GET 本身绝不签发主站审批码。 */
+function installChatHandoff(provider, config, client) {
+  provider.use(async (ctx, next) => {
+    await next();
+    if (ctx.method !== 'GET' || ctx.status !== 303 || ctx.oidc?.route !== 'authorization' ||
+        ctx.get('host') !== new URL(config.issuer).host ||
+        ctx.get('sec-fetch-dest') !== 'document' || !ctx.get('accept').includes('text/html') ||
+        !mainSessionCookie(ctx.get('cookie'), config.secureCookies)) return;
+    const interaction = ctx.oidc.entities.Interaction;
+    if (!isChatLogin(interaction, client) ||
+        ctx.response.get('location') !== config.mainOrigin + '/auth/chat?interaction_id=' + interaction.uid) return;
+    const nonce = randomBytes(18).toString('base64');
+    const callbackOrigin = new URL(client.callbackUri).origin;
+    // 只允许当前脚本与固定的表单回程；浏览器只发 Origin，不能将授权参数随 Referer 传出。
+    ctx.remove('Location');
+    ctx.status = 200;
+    ctx.type = 'html';
+    ctx.set('Cache-Control', 'no-store');
+    ctx.set('Referrer-Policy', 'origin');
+    ctx.set('X-Content-Type-Options', 'nosniff');
+    ctx.set('Content-Security-Policy', `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${callbackOrigin}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`);
+    const zh = loginFailureLanguage(ctx.req.headers) === 'zh-CN';
+    const message = zh ? '正在进入聊天…' : 'Opening chat…';
+    ctx.body = `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${message}</title>
+<style nonce="${nonce}">body{color-scheme:light dark;margin:0;min-height:100svh;display:grid;place-items:center;
+font:16px system-ui;color:CanvasText;background:Canvas}form{text-align:center}</style>
+<form method="post" action="/auth/oidc/interaction/chat">
+<p role="status">${message}</p>
+<input type="hidden" name="interaction_id" value="${interaction.uid}">
+<button type="submit">${zh ? '继续登录' : 'Continue'}</button></form>
+<script nonce="${nonce}">const button=document.querySelector('button');button.hidden=true;
+setTimeout(()=>{button.hidden=false},10000);document.forms[0].submit();</script></html>`;
+  });
+}
+
+/** 两个同源完成入口共用有界解析，快速入口只接受交互编号，拒绝浏览器提供的审批码。 */
+async function finishBody(req, direct) {
   const mime = (req.headers['content-type'] || '').split(';')[0].trim();
+  if (direct && mime !== 'application/x-www-form-urlencoded') throw new Error('invalid_finish_body');
   if (!['application/json', 'application/x-www-form-urlencoded'].includes(mime)) throw new Error('invalid_finish_body');
   const chunks = []; let size = 0;
   for await (const chunk of req) {
@@ -52,8 +101,11 @@ async function finishBody(req) {
     body = Object.fromEntries(entries);
   }
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      Object.keys(body).some(key => !['interaction_id', 'approval_code'].includes(key)) ||
-      !interactionIdPattern.test(body.interaction_id || '') || !approvalPattern.test(body.approval_code || '')) throw new Error('invalid_finish_body');
+      typeof body.interaction_id !== 'string' || !interactionIdPattern.test(body.interaction_id)) throw new Error('invalid_finish_body');
+  if (direct ? Object.keys(body).length !== 1 :
+      (Object.keys(body).length !== 2 || typeof body.approval_code !== 'string' || !approvalPattern.test(body.approval_code))) {
+    throw new Error('invalid_finish_body');
+  }
   return body;
 }
 
@@ -181,6 +233,10 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
     },
   });
   provider.proxy = true;
+  const chat = clientsById.get('parallellines-openwebui');
+  if (config.unifiedAuthEnabled && chat) installChatHandoff(provider, config, chat);
+  // 发行方单实例运行；同一次交互在主站审批和兑换期间只能有一个提交者。
+  const finishing = new Set();
   const callback = provider.callback();
   const publicPrefix = new URL(config.issuer).pathname;
   const handler = async (req, res) => {
@@ -204,14 +260,19 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
     req.headers['x-forwarded-proto'] = new URL(config.issuer).protocol.slice(0, -1);
     req.headers['x-forwarded-host'] = new URL(config.issuer).host;
     if (await relyingPartySessions(req, res, requested)) return;
-    if (req.method === 'POST' && requested.pathname === publicPrefix + '/interaction/finish') {
+    const direct = config.unifiedAuthEnabled && chat && requested.pathname === publicPrefix + '/interaction/chat';
+    if (req.method === 'POST' && (direct || requested.pathname === publicPrefix + '/interaction/finish')) {
       if (req.headers.origin !== config.mainOrigin) return reply(res, 403, 'origin_rejected');
+      if (direct && (req.headers.host !== new URL(config.issuer).host ||
+          requested.search || req.headers['sec-fetch-site'] !== 'same-origin' ||
+          req.headers['sec-fetch-dest'] !== 'document')) return reply(res, 403, 'invalid_chat_navigation');
+      let pendingId;
       let grantId;
       let retryUrl = config.mainOrigin + '/';
       let recoveryContext;
       let recoveryClient;
       try {
-        const input = await finishBody(req);
+        const input = await finishBody(req, direct);
         // Expired records may select a fixed recovery link only. They never authorize login.
         recoveryContext = store.getInteractionRecoveryContext(input.interaction_id);
         const known = recoveryContext && clientsById.get(recoveryContext.clientId);
@@ -227,7 +288,26 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
         }
         // Only fixed, registered application locations can be used for recovery.
         retryUrl = recoveryUrlFor(registered.clientId);
-        const identity = await bridge.exchange({ interactionId: details.uid, approvalCode: input.approval_code });
+        if (direct && !isChatLogin(details, chat)) return replyFinishFailure(req, res, 'interaction_mismatch', retryUrl);
+        if (config.unifiedAuthEnabled && registered === chat) {
+          if (details.result || finishing.has(details.uid)) return replyFinishFailure(req, res, 'interaction_used', retryUrl);
+          pendingId = details.uid;
+          finishing.add(pendingId);
+        }
+        let approvalCode = input.approval_code;
+        if (direct) {
+          // 只在实际的浏览器同源 POST 上读取中央 Cookie；主站独立核准当前会话和产品权限。
+          const cookie = mainSessionCookie(req.headers.cookie, config.secureCookies);
+          approvalCode = cookie && await bridge.approveChat(details.uid, req.headers.origin, cookie);
+          if (!approvalCode) {
+            const login = new URL('/auth', config.mainOrigin);
+            login.searchParams.set('redirect', '/auth/chat?interaction_id=' + details.uid);
+            res.writeHead(303, { Location: login.href });
+            return res.end();
+          }
+        }
+        const identity = await bridge.exchange({ interactionId: details.uid, approvalCode });
+        if (direct && identity.unified_browser !== true) throw new MainAuthorityError('missing_unified_binding');
         if (registered.profileSyncEnabled) requireMainProfile(identity);
         const grant = new provider.Grant({ accountId: identity.sub, clientId: registered.clientId });
         const allowedScopes = registered.refreshEnabled ? ['openid', 'profile', 'offline_access'] : ['openid', 'profile'];
@@ -244,6 +324,8 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
         if (grantId) store.revokeGrant(grantId);
         if (!res.headersSent) return replyFinishFailure(req, res, 'approval_rejected', retryUrl);
         res.destroy();
+      } finally {
+        if (pendingId) finishing.delete(pendingId);
       }
       return;
     }

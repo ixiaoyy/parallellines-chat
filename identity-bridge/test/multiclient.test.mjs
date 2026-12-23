@@ -9,6 +9,7 @@ import { generateKeyPair, exportJWK, createLocalJWKSet, jwtVerify } from 'jose';
 import * as oidc from 'openid-client';
 import { createSqliteStore } from '../sqlite-adapter.mjs';
 import { createIdentityProvider } from '../identity-provider.mjs';
+import { mainSessionCookie } from '../main-bridge.mjs';
 
 // Real OP, SQLite adapter and relying-party library; only the Main authority is
 // synthetic. This suite does not establish real Main/browser SSO acceptance.
@@ -59,6 +60,9 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
   const approvals = new Map();
   const states = new Map();
   const authorityCalls = [];
+  const centralCookie = `pl-unified-local=${secret()}.${secret()}`;
+  let autoApprovals = 0;
+  let approveStatus = 200;
   let handler;
   let store;
   let provider;
@@ -67,6 +71,23 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const input = JSON.parse(raw || '{}');
+    // 本地模拟主站只接收已筛出的中央 Cookie，服务端兑换只允许原有桥凭据。
+    if (req.url === '/api/v1/auth/unified/chat-approve') {
+      autoApprovals++;
+      assert.equal(req.headers.authorization, undefined);
+      assert.equal(req.headers.cookie, centralCookie);
+      assert.equal(req.headers.origin, 'http://' + req.headers.host);
+      assert.deepEqual(Object.keys(input), ['interaction_id']);
+      if (approveStatus !== 200) return reply(res, { error: { code: 'unified_login_required' } }, approveStatus);
+      const code = secret();
+      const identity = { active: true, sub: 'browser-user', name: 'Browser User', binding_id: secret(),
+        auth_expires_at: Math.floor(Date.now() / 1000) + 600, unified_browser: true };
+      approvals.set(code, { interaction: input.interaction_id, identity });
+      states.set(identity.binding_id, identity);
+      return reply(res, { data: { ...input, approval_code: code,
+        finish_url: 'http://' + req.headers.host + '/auth/oidc/interaction/finish' } });
+    }
+    assert.equal(req.headers.cookie, undefined);
     assert.equal(req.headers.authorization, `Bearer ${bridgeSecret}`);
     // Main's service identity is deliberately distinct from the external RP ID.
     assert.equal(input.client_id, MAIN_CLIENT_ID);
@@ -117,7 +138,7 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
     const userinfoEndpoint = rps.get(chatClient.clientId).serverMetadata().userinfo_endpoint;
     assert.equal(userinfoEndpoint, `${issuer}/me`);
 
-    async function begin(client, { browser = new Browser(), pkce = 'S256', redirectUri = client.callbackUri,
+    async function begin(client, { browser = new Browser(), headers, pkce = 'S256', redirectUri = client.callbackUri,
       scope = client.clientId === 'parallellines-openwebui' ? 'openid profile offline_access' : 'openid profile',
       prompt = client.clientId === 'parallellines-openwebui' ? 'consent' : undefined } = {}) {
       const verifier = oidc.randomPKCECodeVerifier();
@@ -127,7 +148,7 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
         parameters.code_challenge = pkce === 'plain' ? verifier : await oidc.calculatePKCECodeChallenge(verifier);
         parameters.code_challenge_method = pkce;
       }
-      const response = await browser.request(oidc.buildAuthorizationUrl(rps.get(client.clientId), parameters));
+      const response = await browser.request(oidc.buildAuthorizationUrl(rps.get(client.clientId), parameters), { headers });
       const location = response.headers.get('location');
       return { client, browser, verifier, state, nonce, response,
         interaction: location && new URL(location, issuer).searchParams.get('interaction_id') };
@@ -614,6 +635,62 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
           assert.equal(store.getClientBinding(approval.identity.binding_id, clients.find(value => value !== client).clientId), undefined);
         }
       }
+    });
+    await t.test('Chat 直接提交：只节省网页往返，保留交互、审批、一次兑换和完整回调', async () => {
+      config.unifiedAuthEnabled = true;
+      restart();
+      const headers = { Accept: 'text/html', 'Sec-Fetch-Dest': 'document', Cookie: centralCookie };
+      const secure = centralCookie.replace('pl-unified-local', '__Host-pl-unified');
+      assert.equal(mainSessionCookie('other=x; ' + secure, true), secure);
+      assert.equal(mainSessionCookie(secure + '; ' + secure, true), null);
+      assert.equal(mainSessionCookie(centralCookie, true), null);
+      for (const client of [apiClient, tavernClient]) assertMainRedirect(await begin(client, { headers }));
+      assertMainRedirect(await begin(chatClient, { headers: { ...headers, Cookie: '' } }));
+      assertMainRedirect(await begin(chatClient, { headers: { ...headers, 'Sec-Fetch-Dest': 'iframe' } }));
+      assertMainRedirect(await begin(chatClient, { headers, prompt: '' }));
+      const start = async () => {
+        const flow = await begin(chatClient, { headers });
+        assert.equal(flow.response.status, 200);
+        assert.equal(flow.response.headers.get('location'), null);
+        assert.match(flow.response.headers.get('cache-control'), /no-store/);
+        const html = await flow.response.text();
+        assert.ok(!html.includes(centralCookie) && !html.includes('approval_code'));
+        flow.interaction = html.match(/name="interaction_id" value="([\w-]+)"/)?.[1];
+        assert.ok(flow.interaction);
+        flow.browser.cookies.set('main', { hostname: '127.0.0.1', path: '/', value: centralCookie });
+        return flow;
+      };
+      const submit = (flow, extra = {}, fields = {}) => flow.browser.request(issuer + '/interaction/chat', {
+        method: 'POST', headers: { Origin: mainOrigin, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'document', ...extra },
+        body: new URLSearchParams({ interaction_id: flow.interaction, ...fields }),
+      });
+      const flow = await start();
+      assert.equal((await submit(flow, { Origin: 'https://untrusted.invalid' })).status, 403);
+      assert.equal((await submit(flow, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+      assert.equal((await submit(flow, {}, { interaction_id: secret() })).status, 403);
+      assert.equal((await submit(flow, {}, { approval_code: secret() })).status, 403);
+      assert.equal((await submit(await begin(apiClient, { headers }))).status, 403);
+      assert.equal(autoApprovals, 0);
+      const outcomes = await Promise.all([submit(flow), submit(flow)]);
+      assert.deepEqual(outcomes.map(r => r.status).sort(), [303, 403]);
+      assert.equal((await submit(flow)).status, 403);
+      assert.equal(autoApprovals, 1);
+      const callback = await callbackAfterFinish(flow, outcomes.find(r => r.status === 303));
+      const tokens = await exchange({ ...flow, callback });
+      assert.equal(tokens.claims().sub, 'browser-user');
+      assert.ok(tokens.refresh_token);
+      const info = await fetch(userinfoEndpoint, { headers: { Authorization: 'Bearer ' + tokens.access_token } });
+      assert.equal((await info.json()).pl_unified_browser, true);
+      approveStatus = 401;
+      const expired = await start();
+      const redirect = await submit(expired);
+      assert.equal(redirect.status, 303);
+      const login = new URL(redirect.headers.get('location'));
+      assert.equal(login.origin + login.pathname, mainOrigin + '/auth');
+      assert.equal(login.searchParams.get('redirect'), '/auth/chat?interaction_id=' + expired.interaction);
+      approveStatus = 503;
+      assert.equal((await submit(await start())).status, 403);
+      assert.equal(autoApprovals, 3);
     });
   } finally {
     if (opServer) await close(opServer);

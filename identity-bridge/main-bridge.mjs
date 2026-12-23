@@ -34,22 +34,33 @@ export function validateIdentity(value, { bindingId, subject, requireName = fals
   };
 }
 
+/** 主站审批只转发唯一、形状合法的中央 Cookie，不携带其他 Cookie 或主站访问令牌。 */
+export function mainSessionCookie(header, secure) {
+  const name = secure ? '__Host-pl-unified=' : 'pl-unified-local=';
+  const entries = (header || '').split(';').map(part => part.trim()).filter(part => part.startsWith(name));
+  if (entries.length !== 1) return null;
+  const parts = entries[0].slice(name.length).split('.');
+  return parts.length === 2 && parts.every(opaque) ? entries[0] : null;
+}
+
 /** Backend-only bridge. No primary JWT, browser identity, or positive liveness cache is accepted. */
 export function createMainBridge({ apiRoot, bridgeSecret, timeoutMs = 1000, fetchImpl = globalThis.fetch }) {
   const root = new URL(apiRoot);
   if (root.username || root.password || root.search || root.hash || /[\r\n]/.test(bridgeSecret || '') ||
       typeof bridgeSecret !== 'string' || bridgeSecret.length < 32) throw new MainAuthorityError('invalid_bridge_configuration');
   root.pathname = root.pathname.replace(/\/$/, '');
-  async function post(suffix, payload) {
+  // 两类请求共用响应上限与总超时，浏览器审批和受信兑换各自组装凭据，不能混用。
+  async function request(path, headers, payload) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetchImpl(root.href.replace(/\/$/, '') + '/auth/chat-sso/' + suffix, {
+      const response = await fetchImpl(root.href.replace(/\/$/, '') + path, {
         method: 'POST', redirect: 'error', cache: 'no-store', signal: controller.signal,
-        headers: { Authorization: `Bearer ${bridgeSecret}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ client_id: CLIENT, ...payload }),
+        headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
       });
-      if (!response.ok) { await response.body?.cancel(); throw new MainAuthorityError('main_binding_rejected'); }
+      const loginRequired = path === '/auth/unified/chat-approve' && response.status === 401;
+      if (!response.ok && !loginRequired) { await response.body?.cancel(); throw new MainAuthorityError('main_binding_rejected'); }
       const reader = response.body?.getReader();
       if (!reader) throw new MainAuthorityError();
       const chunks = []; let size = 0;
@@ -63,13 +74,33 @@ export function createMainBridge({ apiRoot, bridgeSecret, timeoutMs = 1000, fetc
         }
       } finally { reader.releaseLock(); }
       const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (!envelope || !Object.hasOwn(envelope, 'data')) throw new MainAuthorityError();
+      // 仅明确的匿名结果可进入主站登录；权限拒绝、上游异常和格式错误不得自动重放审批。
+      if (loginRequired) {
+        if (envelope?.error?.code === 'unified_login_required') return null;
+        throw new MainAuthorityError('main_binding_rejected');
+      }
+      if (!envelope || !Object.hasOwn(envelope, 'data') || (path === '/auth/unified/chat-approve' && !envelope.data)) throw new MainAuthorityError();
       return envelope.data;
     } catch (error) {
       throw error instanceof MainAuthorityError ? error : new MainAuthorityError();
     } finally { clearTimeout(timer); }
   }
+  /** 仅用于原有受信服务协议，服务密钥不参与浏览器 Cookie 审批。 */
+  function post(suffix, payload) {
+    return request('/auth/chat-sso/' + suffix, { Authorization: `Bearer ${bridgeSecret}` }, { client_id: CLIENT, ...payload });
+  }
   return Object.freeze({
+    /** 将浏览器的同源审批交给固定主站接口；返回当前交互的一次码，未登录返回 null。 */
+    async approveChat(interactionId, origin, cookie) {
+      if (origin !== root.origin || !cookie || mainSessionCookie(cookie, root.protocol === 'https:') !== cookie) {
+        throw new MainAuthorityError('invalid_browser_context');
+      }
+      const value = await request('/auth/unified/chat-approve', { Origin: origin, Cookie: cookie }, { interaction_id: interactionId });
+      if (value === null) return null;
+      if (value?.interaction_id !== interactionId || !opaque(value.approval_code) ||
+          value.finish_url !== root.origin + '/auth/oidc/interaction/finish') throw new MainAuthorityError('invalid_approval');
+      return value.approval_code;
+    },
     async exchange({ interactionId, approvalCode }) {
       return validateIdentity(await post('exchange', { interaction_id: interactionId, approval_code: approvalCode }), { requireName: true });
     },
