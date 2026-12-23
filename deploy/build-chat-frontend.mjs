@@ -6,7 +6,6 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { packageFrontendBuild, privateDebugDockerIgnore, verifyPublicFrontend } from './frontend-build-artifacts.mjs';
-
 import { applyBrowserIcons } from '../openwebui-profile-overlay/frontend-browser-icons/apply.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -148,6 +147,10 @@ export function parseCliArgs(argv) {
 	}
 
 	const featureOrder = resolveFeatureChain({ features: release ? RELEASE_FEATURE_ORDER : features, extend });
+	// 词库只能随已验证的后端生效，禁止生成跳过门禁的同名纯前端制品。
+	if (frontendOnly && featureOrder.includes('ai-content-policy')) {
+		throw new Error('ai_content_policy_requires_backend_source');
+	}
 	if (fromFeature && !featureOrder.includes(fromFeature)) {
 		throw new Error(`unknown_from_feature:${fromFeature}`);
 	}

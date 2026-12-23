@@ -141,7 +141,7 @@ export async function configureModelAccess(input, { fetchImpl = globalThis.fetch
     check(config.auth_type === 'system_oauth', 'openai.unapproved-auth');
     check(config.forward_cookies === false, 'openai.cookie-forwarding');
     const configKey = Object.hasOwn(currentOpenAI.OPENAI_API_CONFIGS, '0') ? '0' : url;
-    // 三个批准模型共用此连接；仅切换协议，保留连接索引、身份、权限及所有其他参数。
+    // 网关批准的模型共用此连接；仅切换协议，保留连接索引、身份、权限及所有其他参数。
     const nextOpenAI = { ...currentOpenAI, OPENAI_API_CONFIGS: { ...currentOpenAI.OPENAI_API_CONFIGS, [configKey]: { ...config, api_type: 'responses' } } };
     const changed = !isDeepStrictEqual(currentOpenAI, nextOpenAI);
     if (changed) {

@@ -51,11 +51,15 @@
 				<div class="guest-composer-actions"><button type="button" class="guest-attach" aria-label={$i18n.t('Upload files')} on:click={login}>＋</button><button type="button" class="guest-model" on:click={login}>{$i18n.t('Select a model')}</button><button class="guest-send" type="submit" aria-label={$i18n.t('Send message')}>↑</button></div>
 			</form>
 			{#if storageUnavailable}<p class="guest-storage" role="status">{$i18n.t('Your draft could not be saved. Copy it before continuing.')}<button type="button" on:click={loginWithoutDraft}>{$i18n.t('Continue to sign in')}</button></p>{/if}
+			<!-- 游客也可反馈，不触发登录或转交本页草稿。 -->
+			<a class="guest-feedback" href="https://pingxingxian.space/feedback.html#chat"
+				target="_blank" rel="noopener noreferrer">{locale?.startsWith('zh') ? '意见反馈' : 'Feedback'}</a>
 		</section>
 	</main>
 </div>
 
 <style>
+	.guest-feedback{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-size:14px;text-decoration:underline;text-underline-offset:4px}
 	.guest-shell{display:flex;min-height:100dvh;background:#fff;color:#202123;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
 	.guest-sidebar{position:relative;display:flex;flex-direction:column;width:260px;flex:none;padding:18px 12px;background:#f9f9f9}
 	.guest-brand{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;font-weight:600;text-decoration:none;color:inherit}

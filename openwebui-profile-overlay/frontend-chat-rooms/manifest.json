@@ -18,7 +18,7 @@
     },
     "src/lib/components/layout/Sidebar/ChatRoomsLink.svelte": {
       "before_sha256": null,
-      "after_sha256": "2e623ef4e950a03a7fdfc4f3a4018eb2c98db99d15b868668981b4b2ec240f12"
+      "after_sha256": "9c9b253ec96e341b9d1ed022f73af800031ee0320eee04cb7157389e56e047f5"
     },
     "src/lib/i18n/locales/en-US/translation.json": {
       "before_sha256": "0a92681877f07cec2f0eedf54005992873261cf2527dc7d947ddccdc3e130949",

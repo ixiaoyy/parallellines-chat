@@ -29,7 +29,6 @@
 
 ```powershell
 python -m unittest discover -s openwebui-profile-overlay/frontend-silent-recovery -p 'test_*.py' -v
-node --test openwebui-profile-overlay/frontend-silent-recovery/test_silent_recovery.mjs
 ```
 
 这些检查使用替身存储、身份服务和传输，执行实际 helper、补丁后 callback、`getModels` 与未改动的 bootstrap。实际 Authlib 1.7.2 的纯内存 namespace 往返与旧客户端拒绝证据另存本次任务记录；两者均不证明浏览器 Cookie/framing、生产同账号 SSO、真实模型可用或计费结果。真实浏览器验收必须另完成，不通过制造生产故障补测。

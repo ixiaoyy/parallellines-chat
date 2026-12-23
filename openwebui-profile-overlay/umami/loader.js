@@ -1,12 +1,11 @@
-// 仅显式安装此可选覆盖层后启用；空闲时加载匿名流量采集，不接触聊天内容或登录状态。
+// 只在正式站点安装适配器；不访问聊天内容、身份或真实页面标题。
 (() => {
-  // 直达会话、登录回调和分享链接连统计域的脚本都不请求；空闲后再核一次。
-  const home = () => location.href === 'https://chat.pingxingxian.space/';
-  if (!home() || globalThis.__pingxUmamiScheduled) return;
+  if (location.origin !== 'https://chat.pingxingxian.space' || globalThis.__pingxUmamiScheduled) return;
   globalThis.__pingxUmamiScheduled = true;
 
   const load = () => {
-    if (!home() || document.getElementById('pl-umami-loader')) return;
+    // 不再要求从首页进入；授权回调是否上报由共用适配器按真实路由判断。
+    if (document.getElementById('pl-umami-loader')) return;
     const script = document.createElement('script');
     script.id = 'pl-umami-loader';
     script.src = 'https://stats.pingxingxian.space/pingx.js';

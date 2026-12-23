@@ -39,6 +39,10 @@ test('parseCliArgs enforces argument safety rules', () => {
 	assert.throws(() => parseCliArgs(['src', 'src']), /source_equals_output/);
 	assert.throws(() => parseCliArgs(['--features', 'a', '--extend', 'b', '--dry-run']), /cannot_combine_features_and_extend/);
 	assert.throws(() => parseCliArgs(['--unknown', '--dry-run']), /unknown_flag/);
+	assert.throws(
+		() => parseCliArgs(['--extend', 'ai-content-policy', '--frontend-only', '--dry-run']),
+		/ai_content_policy_requires_backend_source/
+	);
 	assert.throws(() => parseCliArgs(['--from-feature', 'nonexistent', '--dry-run']), /unknown_from_feature/);
 
 	const parsed = parseCliArgs(['--dry-run', '--from-feature', 'frontend-i18n']);

@@ -79,11 +79,7 @@ node deploy/build-personal-connections-frontend.mjs SOURCE NEW_ARTIFACT
 # 测试使用未应用本增量的固定源码作为原生基线，不指向运行数据库。
 $env:PERSONAL_CONNECTIONS_SOURCE = '明确的基线源码绝对路径'
 python -m unittest discover -s openwebui-profile-overlay/personal-connections -p 'test_*.py'
-node --test openwebui-profile-overlay/personal-connections/test_frontend.mjs openwebui-profile-overlay/personal-connections/test_runtime.mjs
-# 接线测试读取已应用的候选源，需单独设置该路径。
-$env:PERSONAL_CONNECTIONS_SOURCE = '明确的候选源码绝对路径'
-node --test openwebui-profile-overlay/personal-connections/test_integration.mjs
-node --test openwebui-profile-overlay/personal-connections/test_review_runtime.mjs
+node --test openwebui-profile-overlay/personal-connections/test_runtime.mjs
 node openwebui-profile-overlay/personal-connections/browser-smoke.mjs ARTIFACT/frontend-build NEW_EVIDENCE
 ```
 

@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "upstream_commit": "f7ac7ee10962ddec0017f5c29b6740d9b9c5faca",
+  "files": {
+    "backend/open_webui/functions.py": {
+      "before_sha256": "f79e199344a411693f840962295c69d97465f4e7d67c85cc60cc13d2d626fd2d",
+      "after_sha256": "cb13f81c0793b83187c6eeabf3f67e9521b5885d3ce569994f766610946a7f2f"
+    },
+    "backend/open_webui/main.py": {
+      "before_sha256": "d5ae4cfd04d5898d901915423610e3864c53c3609956fb453c7294b32c69c0b6",
+      "after_sha256": "ba1bc64ecc83ce64e099c783f4c3aa6ba9bc2b1ef2144700a142be5bcf62f69c"
+    },
+    "backend/open_webui/routers/ollama.py": {
+      "before_sha256": "a324e490a012dede0029b23d2ca450ca579d08c72069645e280c40faa9970da7",
+      "after_sha256": "4aab2a34af7ad61be98fe81c563e6dd216e48d1bdc055ea5c24e135e2383eeb3"
+    },
+    "backend/open_webui/routers/openai.py": {
+      "before_sha256": "47b558e0b1fa49b1561f0f821241bbefb3c12330d610cc788b58e8ddeab50cdc",
+      "after_sha256": "5c2b1c8e1f7e1ff50829cc6b47850875bec2b2c649e1f07df3314612a43c8d57"
+    },
+    "backend/open_webui/routers/pipelines.py": {
+      "before_sha256": "e5f498717883dbf0f533fa51bb839d295494626191677b7864c26b5047e99d48",
+      "after_sha256": "d99e3b4633d3b3fb80eafd1d122cce4067b14cc049af6e47a8fbab46a8e1c758"
+    },
+    "backend/open_webui/utils/audit.py": {
+      "before_sha256": "02db34b7c41a8a7e1b3cbd83f298a77d4c1baccbcda66129046966a41e26946a",
+      "after_sha256": "40294f0956ff8eb8202e52b2a927d1e5da854c216c71b82d4ef7b122f7d24d02"
+    },
+    "backend/open_webui/utils/chat.py": {
+      "before_sha256": "4047389f5057bd843be92bf2922afc3be1730ac5161475715965ad97c86d96a5",
+      "after_sha256": "dd4976ad515368cff9ff6e5dffc16ac5cca38b8c7aaaa9549469c108f9da662f"
+    },
+    "backend/open_webui/utils/filter.py": {
+      "before_sha256": "6f94e65e9b793de3da6544e410019440a17fbab5848eedf1d03aa30a6e3bda2f",
+      "after_sha256": "cb5bc3f7edc3ae03ca21197d34204bd78d3d6adc891ce47b4cc13bb794892326"
+    },
+    "backend/open_webui/utils/middleware.py": {
+      "before_sha256": "cc921e85ba8ad28114a841c485b8450cbdfbf8c0115182b016ac2a4749ff0c0f",
+      "after_sha256": "e81db6d03e2b81b2df74e42652008bbe13f3fe679074c2e2e5df428ada78b7aa"
+    },
+    "backend/open_webui/utils/parallellines_ai_lexicon.json": {
+      "before_sha256": null,
+      "after_sha256": "a48d36981671f95d4be381a21145478034e1e5fa9f295d4801a400db14b92089"
+    },
+    "backend/open_webui/utils/parallellines_ai_policy.py": {
+      "before_sha256": null,
+      "after_sha256": "6b15de9e9aee93693ad2b3365223f5e5b5488472f73013b42fab3d6a874b8794"
+    }
+  }
+}

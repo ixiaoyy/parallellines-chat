@@ -49,12 +49,10 @@ node deploy/build-performance-frontend.mjs PREPARED_SOURCE NEW_OUTPUT bootstrap
 定向检查：
 
 ```sh
-node --test openwebui-profile-overlay/frontend-bootstrap/bootstrap.test.mjs
 node openwebui-profile-overlay/frontend-bootstrap/browser-smoke.mjs PUBLIC_FRONTEND_DIRECTORY EVIDENCE_DIRECTORY
 node openwebui-profile-overlay/frontend-bootstrap/browser-smoke.mjs PUBLIC_FRONTEND_DIRECTORY EXTRA_EVIDENCE_DIRECTORY --extra
 ```
 
-测试默认使用本地第二批准备源码；其他目录可设置 `OPENWEBUI_BOOTSTRAP_SOURCE_ROOT`。
 浏览器脚本使用已有 Playwright 工具，可通过 `PLAYWRIGHT_PACKAGE_JSON` 指定其现有 `package.json`，
 不会自动安装或升级依赖。静态服务仅绑定随机本机端口，所有业务接口均为隔离替身，
 外部网络被阻断；未发起真实模型请求。真人手机体验、实际 OAuth 和线上性能均须另验。

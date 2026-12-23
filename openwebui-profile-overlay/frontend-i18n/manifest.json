@@ -13,7 +13,7 @@
   "files": {
     "src/lib/components/layout/GuestChatShell.svelte": {
       "before_sha256": "026fff0ef933501b594ed039025aae02bb1dfbae454a6d55eebedba4be4f5225",
-      "after_sha256": "d1fa6fcbc4f63fa2332f765cf91418a4bf414a2dbcbf394055665634d350aa9e"
+      "after_sha256": "ff0f2934664490c4c37866c9ea6658bab23bd7f31699a05060855dc53e317b6f"
     },
     "src/lib/i18n/main-ui.ts": {
       "before_sha256": null,
