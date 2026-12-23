@@ -38,6 +38,19 @@
 	}
 	try {
 		const token = localStorage.getItem('token');
+		// 只有从首页发起、无旧账号的标准回跳能复用配置。凭据留在闭包，只允许一次同值核对。
+		const callback = browserTokenCookie(window);
+		if (callback && token === null && window.top === window && location.href === CHAT_ORIGIN + '/auth' &&
+			localStorage.getItem('redirectPath') === '/' && typeof AbortSignal.timeout === 'function') {
+			// 原生配置接口优先以明确的 Bearer 确定用户；不复用游客配置或跨站重定向响应。
+			window[fastKey] = fetch('/api/config', {
+				credentials: 'include', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
+				headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${callback}` }
+			});
+			void window[fastKey].catch(() => {}); // 仍由启动流程展示配置错误。
+			window.__plChatCallbackMatches = (candidate) => candidate === callback;
+			return;
+		}
 		if (!isPlainHome(token) || typeof AbortSignal.timeout !== 'function') return;
 		if (token && localClaims(token, window).pl_unified_recovery === true) return;
 		// 复用 HTML 的预取结果，原启动流程单次接手同一 Response，后续刷新仍重新请求。

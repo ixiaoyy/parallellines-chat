@@ -8,11 +8,27 @@ HERE = Path(__file__).parent
 APP = "src/app.html"
 API = "src/lib/apis/index.ts"
 LAYOUT = "src/routes/+layout.svelte"
+AUTH = "src/routes/auth/+page.svelte"
 ANCHOR = b'\t\t<meta name="robots" content="noindex,nofollow" />\n'
-PRELOAD = (
-    b'\t\t<link rel="preload" href="/api/config" as="fetch" '
-    b'crossorigin="use-credentials">\n'
-)
+# 静态 preload 会先于脚本发送，并可能被带 Authorization 的回跳请求复用；回跳只由脚本发起。
+PRELOAD = br"""		<script id="pl-config-preload">
+			if (location.href !== 'https://chat.pingxingxian.space/auth' || window.top !== window ||
+				!/(?:^|;\s*)token=[^;]+/.test(document.cookie)) {
+				const link = document.createElement('link');
+				link.rel = 'preload';
+				link.href = '/api/config';
+				link.as = 'fetch';
+				link.crossOrigin = 'use-credentials';
+				document.head.append(link);
+			}
+			if (location.href === 'https://chat.pingxingxian.space/' && window.top === window) {
+				const main = document.createElement('link');
+				main.rel = 'preconnect';
+				main.href = 'https://pingxingxian.space';
+				document.head.append(main);
+			}
+		</script>
+"""
 GUEST_STYLE = b'''\t\t<style>
 \t\t\t.pl-guest-login { position: absolute; inset-block-start: 14px; inset-inline-end: 24px;
 \t\t\t\tdisplay: inline-grid; place-items: center; min-inline-size: 64px; min-block-size: 44px;
@@ -45,6 +61,74 @@ def once(source, before, after):
     return source.replace(before, after, 1)
 
 
+def callback_layout(source):
+    """只在明确的统一登录回跳上并行准备用户与首页代码。回调页一次性接手验证结果。"""
+    source = once(source, b"import { goto } from '$app/navigation';",
+                  b"import { goto, preloadCode } from '$app/navigation';")
+    source = once(source, b"const bootstrapRequests = createBootstrapRequests();", """
+	const bootstrapRequests = createBootstrapRequests();
+	// 仅在本次 Svelte 组件树内传递，不能把用户资料或登录令牌放在全局对象上。
+	let homeCallback = null;
+	setContext('pl:home-callback', () => {
+		const pending = homeCallback;
+		homeCallback = null;
+		return pending;
+	});""".strip().encode())
+    source = once(source, b"value?.features?.main_unified_login && !stopState",
+                  b"value?.features?.main_unified_login && !homeCallback && !stopState")
+    source = once(source, b"if (localStorage.token && !($config.features?.main_unified_login",
+                  b"if (!homeCallback && localStorage.token && !($config.features?.main_unified_login")
+    return once(source, b"\t\t// Initialize i18n even if we didn't get a backend config,", r"""
+		// 先确认配置带身份且与新 Cookie 绑定，再与语言包并行复核会话。换号、错误和 MFA 沿用原页面。
+		const matches = window.__plChatCallbackMatches;
+		delete window.__plChatCallbackMatches;
+		if (matches && backendConfig?.features?.main_unified_login === true &&
+			typeof backendConfig.features.enable_api_keys === 'boolean' && location.pathname === '/auth' &&
+			!location.search && !location.hash && localStorage.getItem('token') === null &&
+			localStorage.getItem('redirectPath') === '/') {
+			const token = /(?:^|;\s*)token=([^;]+)/.exec(document.cookie)?.[1];
+			if (token && matches(token)) {
+				// 只预热静态代码；失败由原生 goto 加载和报错，不提前请求会话历史或模型。
+				void preloadCode('/').catch(() => {});
+				const result = getSessionUserForBootstrap(token, bootstrapRequests.signal)
+					.then(value => ({ value }), error => ({ value: null, unavailable: error?.status !== 401 }));
+				homeCallback = { token, result };
+			}
+		}
+		// Initialize i18n even if we didn't get a backend config,""".encode())
+
+
+def callback_page(source):
+    """在原生登录页核实同账号和回跳地址，只对匹配的首页接续省去重复配置。"""
+    source = once(source, b"const setSessionUser = async (sessionUser, redirectPath: string | null = null) => {",
+                  b"""const takeHomeCallback = getContext<() => {
+		token: string;
+		result: Promise<{ value: Awaited<ReturnType<typeof getSessionUser>>; unavailable?: boolean }>;
+	} | null>('pl:home-callback');
+	const setSessionUser = async (sessionUser, redirectPath: string | null = null, reuseConfig = false) => {""")
+    source = once(source, b"await config.set(await getBackendConfig());",
+                  """// 重发同一已验证配置以启动状态监听；密码、MFA 和非首页回跳仍重新读取。
+			await config.set(reuseConfig ? $config : await getBackendConfig());""".encode())
+    source = once(source, b"const token = getCookie('token');",
+                  """// 用户接口可将新 Cookie 转成 HttpOnly，仍由原回调核验预取时的身份。
+		const pending = takeHomeCallback();
+		const token = pending?.token ?? getCookie('token');""".encode())
+    source = once(source, b"const localTokenAtRequest = localStorage.getItem('token');",
+                  b"const localTokenAtRequest = pending ? null : localStorage.getItem('token');")
+    source = once(source, b"const sessionUser = await getSessionUser(token).catch((error) => {",
+                  b"""const checked = await pending?.result;
+		const sessionUser = checked ? checked.value : await getSessionUser(token).catch((error) => {""")
+    source = once(source, b"if (!sessionUser) {", """if (pending && (!sessionUser || localStorage.getItem('token') !== null ||
+			localStorage.getItem('redirectPath') !== '/' || location.pathname !== '/auth' || location.search || location.hash)) {
+			// 跨标签换号或验证失败不沿用旧配置，留在原生登录页供手动重试。
+			toast.error($i18n.t(checked?.unavailable ? 'Session verification is temporarily unavailable.' : 'Session expired. Please sign in again.'));
+			return;
+		}
+		if (!sessionUser) {""".encode())
+    return once(source, b"await setSessionUser(sessionUser, redirectPath || null);",
+                b"await setSessionUser(sessionUser, redirectPath || null, !!pending);")
+
+
 def transform(relative, source, browser=None):
     """首屏与应用使用同版统一登录协议，首查只交给当前页面的首次状态回信。"""
     if relative == APP:
@@ -55,7 +139,10 @@ def transform(relative, source, browser=None):
             raise ValueError("invalid_inline_unified_browser")
         script = once(script, b"/* unified-browser */", browser.replace(b"\nexport ", b"\n"))
         return once(result, b"\t</body>", b"\t\t<script>\n" + script + b"\n\t\t</script>\n\t</body>")
+    if relative == AUTH:
+        return callback_page(source)
     if relative == LAYOUT:
+        source = callback_layout(source)
         result = once(source, b"stopState = watchUnifiedSession((state) => {",
                       b"stopState = (window.__plTakeHomeSession ?? watchUnifiedSession)((state, initial) => {")
         result = once(result, b"void syncUnifiedSession(state).then(",
@@ -82,7 +169,7 @@ def apply(root, check=False):
     expected = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["files"]
     pending = {}
     browser = (root / "src/lib/apis/main-unified-browser.mjs").read_bytes()
-    for relative in (APP, API, LAYOUT):
+    for relative in (APP, API, LAYOUT, AUTH):
         target = root / relative
         if target.is_symlink() or not target.resolve().is_relative_to(root):
             raise ValueError("config_preload_invalid_app_path")

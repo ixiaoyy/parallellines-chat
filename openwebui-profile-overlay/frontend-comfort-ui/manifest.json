@@ -18,12 +18,12 @@
   ],
   "files": {
     "src/app.html": {
-      "before_sha256": "8a4615cefe222f3681d567495bfe570cd2a26eba596e41ac38a2cde0bfbf53f9",
-      "after_sha256": "2a92d46ec9fcfadc824a7cf60e40207efeae7ca120c9a5329ab301f50620bfbe"
+      "before_sha256": "9f06cdae3fa4b5018ee7c7779db46111576ffe3ead159d22771f14aa9898440a",
+      "after_sha256": "d0a0b7b9dd44af19f254933018fcaa286a8fbfbe87eea48682e01dbd851ae207"
     },
     "src/routes/+layout.svelte": {
-      "before_sha256": "aa734a562fa7cadd97265e7aa6e64606ef3f40e47eeb770e46f8dca17554c31e",
-      "after_sha256": "1fd2d833bdaead45cd28e75f9dd9d46300e87538ae4ab082d69ecaad1612d47b"
+      "before_sha256": "2658b7446151466e42b0fdb5c7556ea9f726df2875919ce581396d2ca98e81d0",
+      "after_sha256": "26d6343d938497db9e169835370fd943fb92b6be7d600846491a70f62f4e425c"
     },
     "src/lib/components/common/InterfaceSettings.svelte": {
       "before_sha256": "0ebfc661015c47b7d6608c44ec9ef0d6aaff37a5e9404592c0f69313157fece2",

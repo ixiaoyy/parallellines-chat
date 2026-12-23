@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 const { chromium } = createRequire(new URL('../../../ParallelLines/apps/web/package.json', import.meta.url))('@playwright/test');
 const dist = path.resolve(process.argv[2]);
 const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-const preloadMatch = /<link\s+rel="preload"\s+href="\/api\/config"\s+as="fetch"\s+crossorigin="use-credentials"\s*\/?>/;
+const preloadMatch = /<script id="pl-config-preload">[\s\S]*?<\/script>/;
 assert.match(html, preloadMatch, 'input must be the actual built candidate');
 const original = html.replace(preloadMatch, '');
 const config = { status: true, name: 'Open WebUI', version: '0.12.5', default_locale: 'en-US',
