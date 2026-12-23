@@ -1,4 +1,4 @@
-"""先并行读取首个配置，让游客在完整 Chat 初始化前可以登录。"""
+"""首页提前读取配置和统一会话，失效令牌可在完整 Chat 初始化前接续。"""
 import argparse
 import hashlib
 import json
@@ -46,7 +46,7 @@ def once(source, before, after):
 
 
 def transform(relative, source, browser=None):
-    """首屏与应用使用同版统一登录协议，只有无本地身份的首页可在应用加载前接续。"""
+    """首屏与应用使用同版统一登录协议，首查只交给当前页面的首次状态回信。"""
     if relative == APP:
         result = once(source, ANCHOR, ANCHOR + PRELOAD + GUEST_STYLE)
         script = (HERE / "guest-entry.js").read_bytes().replace(b"\r\n", b"\n").rstrip()
@@ -56,8 +56,16 @@ def transform(relative, source, browser=None):
         script = once(script, b"/* unified-browser */", browser.replace(b"\nexport ", b"\n"))
         return once(result, b"\t</body>", b"\t\t<script>\n" + script + b"\n\t\t</script>\n\t</body>")
     if relative == LAYOUT:
-        return once(source, b"stopState = watchUnifiedSession((state) => {",
-                    b"stopState = (window.__plTakeHomeSession ?? watchUnifiedSession)((state) => {")
+        result = once(source, b"stopState = watchUnifiedSession((state) => {",
+                      b"stopState = (window.__plTakeHomeSession ?? watchUnifiedSession)((state, initial) => {")
+        result = once(result, b"void syncUnifiedSession(state).then(",
+                      b"void syncUnifiedSession(state, window, initial).then(")
+        # 仅当前令牌直读原生会话得到 401 时省去同接口复查；业务请求的 401 仍按原规则二次确认。
+        return once(result, b"(await isCurrentSessionUnauthorized(originalFetch)) &&",
+                    b"""((requestToken && !response.redirected && init?.method === 'GET' &&
+                    response.url === new URL(`${WEBUI_API_BASE_URL}/auths/`, location.href).href &&
+                    resolveFetchHeaders(input, init).get('authorization') === `Bearer ${requestToken}`) ||
+                    await isCurrentSessionUnauthorized(originalFetch)) &&""")
     prefix, match, body = source.partition(CONFIG_BEFORE)
     if not match or body.count(CONFIG_BEFORE):
         raise ValueError("config_preload_source_drift")

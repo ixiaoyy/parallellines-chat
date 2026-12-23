@@ -125,6 +125,38 @@ test('same subject requires backend liveness; network outage keeps credentials; 
   assert.ok(f.environment.localStorage.getItem('token'));
 });
 
+test('首页首查只接续已确认的 401；慢响应、换号和故障不能清除当前身份', async () => {
+  for (const mode of ['expired', 'valid', 'switched', 'callback', 'limited', 'offline', 'main-down']) {
+    const m = await moduleForTest(); const f = fixture();
+    const token = jwt({ pl_unified: { subject: central.subject } });
+    f.environment.localStorage.setItem('token', token);
+    let finish;
+    const response = m.checkUnifiedSession(token, async (url, options) => {
+      assert.equal(url, m.UNIFIED_SESSION_PATH);
+      assert.equal(options.headers.Authorization, 'Bearer ' + token);
+      assert.equal(options.redirect, 'error');
+      if (mode === 'offline') throw new Error('offline');
+      return new Promise(resolve => { finish = resolve; });
+    });
+    const sync = m.syncUnifiedSession(mode === 'main-down' ? { available: false } : central, f.environment, { token, response });
+    if (mode === 'switched') f.environment.localStorage.setItem('token', 'new');
+    if (mode === 'callback') f.environment.document.cookie = 'token=new';
+    finish?.(mode === 'valid' ? { ok: true, json: async () => ({ unified: true, subject: central.subject }) }
+      : { ok: false, status: mode === 'limited' ? 429 : 401 });
+    const result = await sync;
+    if (mode === 'expired') {
+      assert.deepEqual(result, { pending: true });
+      assert.deepEqual(f.calls, [['assign', '/oauth/oidc/login']]);
+      assert.deepEqual(await m.syncUnifiedSession(central, f.environment), { needs_action: true });
+    } else {
+      assert.deepEqual(f.calls, [], mode);
+      assert.deepEqual(f.events, [], mode);
+      assert.equal(f.environment.localStorage.getItem('token'), mode === 'switched' ? 'new' : token);
+      if (mode === 'valid') assert.deepEqual(result, { authenticated: true });
+    }
+  }
+});
+
 test('local expiry and verification 401 both reconnect only after Main confirms its session', async () => {
   for (const clearedFirst of [false, true]) {
     const m = await moduleForTest(); const f = fixture();

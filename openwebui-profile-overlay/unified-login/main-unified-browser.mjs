@@ -93,8 +93,20 @@ function localClaims(token, environment) {
 	} catch { return {}; }
 }
 
-/** 接续已确认的主站身份；不可用不当退出，相同 epoch 不重复跳转，不以模型恢复切账号。 */
-export async function syncUnifiedSession(state, environment = globalThis) {
+/** 用指定的 fetch 只复核 Chat 会话，不读取用户资料、不续写 Cookie。网络故障返回 null。 */
+export async function checkUnifiedSession(token, request) {
+	try {
+		return await request(UNIFIED_SESSION_PATH, {
+			credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+			headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000)
+		});
+	} catch {
+		return null;
+	}
+}
+
+/** 接续主站身份；首页首次回信可复用同一令牌的在途检查，后续聚焦与过期通知必须重新核实。 */
+export async function syncUnifiedSession(state, environment = globalThis, initial = null) {
 	if (!state.available) return { available: false };
 	// 原生回调仍负责消费 Cookie/MFA；状态 frame 不能在其完成前发起第二次 OIDC。
 	if (hasPendingUnifiedCallback(environment)) {
@@ -103,13 +115,22 @@ export async function syncUnifiedSession(state, environment = globalThis) {
 	}
 	const current = ++generation;
 	const token = environment.localStorage.getItem('token');
-	const isCurrent = () => current === generation && token === environment.localStorage.getItem('token') && !hasPendingUnifiedCallback(environment);
+	// 跨标签登录可能恰好发生在状态帧加载期间；旧回信不得拿来清理新会话。
+	if (initial && initial.token !== token) return { cancelled: true };
+	const isCurrent = () => {
+		if (current !== generation || token !== environment.localStorage.getItem('token') || hasPendingUnifiedCallback(environment)) return false;
+		// 预检不跟随应用内导航，也不覆盖另一标签刚收到、尚未转为 HttpOnly 的回跳凭据。
+		if (!initial) return true;
+		const cookie = browserTokenCookie(environment);
+		return environment.location.pathname === '/' && !environment.location.search && !environment.location.hash && (!cookie || cookie === token);
+	};
+	if (initial && !isCurrent()) return { cancelled: true };
 	const local = token ? localClaims(token, environment) : {};
 	// 恢复标记仅用于请求后端再核白名单/直连；前端自称恢复不能授予任何权限。
 	if (token && local.pl_unified_recovery === true) {
-		const response = await environment.fetch(UNIFIED_SESSION_PATH, { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
+		const response = await checkUnifiedSession(token, environment.fetch.bind(environment));
 		if (!isCurrent()) return { cancelled: true };
-		if (response.status >= 500) return { available: false };
+		if (!response || (!response.ok && response.status !== 401)) return { available: false };
 		if (response.ok) {
 			const value = await response.json();
 			if (!isCurrent()) return { cancelled: true };
@@ -133,9 +154,10 @@ export async function syncUnifiedSession(state, environment = globalThis) {
 		return { authenticated: false };
 	}
 	if (token && !changed) {
-		const response = await environment.fetch(UNIFIED_SESSION_PATH, { credentials: 'same-origin', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
+		const response = await (initial?.response ?? checkUnifiedSession(token, environment.fetch.bind(environment)));
 		if (!isCurrent()) return { cancelled: true };
-		if (response.status >= 500) return { available: false };
+		// 仅明确的 401 证明会话失效；限流、网关故障和不完整响应都不能触发自动退出。
+		if (!response || (!response.ok && response.status !== 401)) return { available: false };
 		if (response.ok) {
 			const value = await response.json();
 			if (!isCurrent()) return { cancelled: true };
@@ -144,6 +166,7 @@ export async function syncUnifiedSession(state, environment = globalThis) {
 				knownEpoch = state.auth_epoch; environment.localStorage.setItem(EPOCH_KEY, knownEpoch);
 				environment.sessionStorage.removeItem(ATTEMPT_KEY); return { authenticated: true };
 			}
+			if (value.unified !== true || !value.subject) return { available: false };
 		}
 		environment.dispatchEvent?.(new Event('pl:unified-private-reset'));
 		try { clearPrivateState(environment); } catch { return { storage_unavailable: true }; }

@@ -1,36 +1,48 @@
 (() => {
 	const fastKey = '__plChatInitialConfig';
 	/* unified-browser */
-	// 普通游客首页才显示提前登录；回跳、草稿、已有会话和嵌入页仍由 Chat 处理。
-	function isFreshHome() {
-		return window.top === window && location.href === 'https://chat.pingxingxian.space/' &&
-			!document.cookie.split(';').some((item) => item.trimStart().startsWith('token=')) &&
-			localStorage.getItem('token') === null && localStorage.getItem('redirectPath') === null &&
-			sessionStorage.getItem(DRAFT_KEY) === null;
+	// 只处理顶层空白首页；回跳、草稿、管理员恢复和有待处理工具的页面沿用原流程。
+	function isPlainHome(token) {
+		const cookie = browserTokenCookie(window);
+		return window.top === window && location.href === CHAT_ORIGIN + '/' &&
+			(!cookie || cookie === token) && localStorage.getItem('token') === token &&
+			localStorage.getItem('redirectPath') === null && sessionStorage.getItem(DRAFT_KEY) === null &&
+			!sessionStorage.getItem('pendingOAuthToolId') && !window.electronAPI;
 	}
-	// 首次进入且主应用尚未接手时，先启动同一条主站状态监听。回跳和换号只由原应用处理。
-	function startHomeLogin() {
-		let receive = (state) => {
-			// 另一标签刚写入凭据时丢弃旧结果，让主应用按新身份重建监听。
-			if (!isFreshHome()) {
+	// 主站状态与 Chat 会话并行读取。预检不授予身份，原应用仍须验证用户才能显示私有内容。
+	function startHomeLogin(token, originalFetch) {
+		// 首查由统一会话流程独立处理，不让后装的全局 401 拦截器再次读取用户资料。
+		let first = token ? { token, response: checkUnifiedSession(token, originalFetch) } : null;
+		let receive = (state, initial) => {
+			if (!isPlainHome(token)) {
 				stop();
 				delete window.__plTakeHomeSession;
 				return;
 			}
-			void syncUnifiedSession(state).catch(() => console.warn('main_unified_state_unavailable'));
+			void syncUnifiedSession(state, window, initial).catch(() => console.warn('main_unified_state_unavailable'));
 		};
-		const stop = watchUnifiedSession((state) => receive(state));
-		// 应用就绪后沿用当前帧和在途请求，不再查询一次，也不缓存上次的身份结果。
+		const stop = watchUnifiedSession((state) => {
+			// 主应用可能已确认本地过期并清理令牌，此时仅按主站新状态决定是否接续。
+			const initial = localStorage.getItem('token') === null ? null : first;
+			first = null;
+			// 主应用接手后的新通知也要废弃内联模块尚在等待的旧请求。
+			++generation;
+			receive(state, initial);
+		});
+		// 应用接手同一帧和首查；后续事件由应用处理，不跨请求缓存登录结果。
 		window.__plTakeHomeSession = (onState) => {
 			delete window.__plTakeHomeSession;
 			receive = onState;
-			return stop;
+			return () => { ++generation; stop(); };
 		};
 	}
 	try {
-		if (!isFreshHome() || typeof AbortSignal.timeout !== 'function') return;
+		const token = localStorage.getItem('token');
+		if (!isPlainHome(token) || typeof AbortSignal.timeout !== 'function') return;
+		if (token && localClaims(token, window).pl_unified_recovery === true) return;
 		// 复用 HTML 的预取结果，原启动流程单次接手同一 Response，后续刷新仍重新请求。
-		const request = fetch('/api/config', {
+		const originalFetch = window.fetch.bind(window);
+		const request = originalFetch('/api/config', {
 			method: 'GET', credentials: 'include', signal: AbortSignal.timeout(12000),
 			headers: { 'Content-Type': 'application/json' }
 		});
@@ -39,8 +51,10 @@
 		void request.then(async (response) => {
 			if (!response.ok || response.redirected) return;
 			const config = await response.json();
-			if (config?.status !== true || config.features?.main_unified_login !== true || !isFreshHome()) return;
-			if (window[fastKey]) startHomeLogin();
+			if (config?.status !== true || config.features?.main_unified_login !== true || !isPlainHome(token)) return;
+			if (window[fastKey]) startHomeLogin(token, originalFetch);
+			// 留有令牌时不能提前显示游客登录按钮，以免覆盖正在恢复的会话。
+			if (token !== null) return;
 			const splash = document.getElementById('splash-screen');
 			if (!splash) return;
 			const locale = localStorage.locale || config.default_locale || navigator.language;
@@ -51,7 +65,7 @@
 			link.textContent = /^zh/i.test(locale) ? '登录' : 'Sign in';
 			link.addEventListener('click', (event) => {
 				try {
-					if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && isFreshHome()) {
+					if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && isPlainHome(null)) {
 						localStorage.setItem('redirectPath', '/');
 						return; // 原生 OIDC 请求，不拉起第二套鉴权。
 					}
