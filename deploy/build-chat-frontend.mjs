@@ -90,6 +90,22 @@ export function applyUmamiLoader(builtDirectory, repositoryRoot = REPO_ROOT, ena
 	return sha256(loaderBytes);
 }
 
+/** 新会话统计随带指纹的网页分块发布；保留需要容器启动时复制的原生静态资源。 */
+export function applyUmamiRouteLoader(builtDirectory, repositoryRoot = REPO_ROOT, enabled = false) {
+	if (!enabled) return;
+	const indexPath = path.join(builtDirectory, 'index.html');
+	const original = 'src="/static/loader.js"';
+	const html = fs.readFileSync(indexPath, 'utf8');
+	const bytes = fs.readFileSync(path.join(repositoryRoot, 'openwebui-profile-overlay', 'umami', 'route-loader.js'));
+	if (!bytes.length || html.split(original).length !== 2) {
+		throw new Error('invalid_umami_route_loader_entry');
+	}
+	const relative = `_app/immutable/chunks/pingx-route-umami-${sha256(bytes).slice(0, 16)}.js`;
+	const output = path.join(builtDirectory, relative);
+	fs.writeFileSync(output, bytes, { flag: 'wx' });
+	fs.writeFileSync(indexPath, html.replace(original, `src="/${relative}"`));
+}
+
 export function parseCliArgs(argv) {
 	const positionals = [];
 	let prepared = false;
@@ -371,6 +387,7 @@ export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 	const builtDir = path.join(source, 'build');
 	applyBrowserIcons(builtDir, repositoryRoot);
 	const appliedUmamiSha = applyUmamiLoader(builtDir, repositoryRoot, options.umamiEnabled);
+	applyUmamiRouteLoader(builtDir, repositoryRoot, options.umamiEnabled);
 	const result = packageFrontendBuild({
 		built: builtDir,
 		publicDirectory: path.join(output, 'frontend-build'),

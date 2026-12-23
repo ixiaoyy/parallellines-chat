@@ -1,5 +1,15 @@
 # Operations
 
+## Production release policy
+
+The operator completes code checks and tests locally before release. Direct
+production pushes should not repeat lint, type checks, API snapshot comparisons,
+architecture checks, test database migrations or application tests, including
+the backend suite. Keep existing pull request checks. Build and publish only
+what changed. Retain artifact and revision verification, required production
+migrations, health checks, failure handling and rollback safeguards.
+Keep identity-bridge state and Open WebUI rollback procedures separate.
+
 ## Identity configuration
 
 The existing main site must provide `/auth/chat`, its authenticated identity
