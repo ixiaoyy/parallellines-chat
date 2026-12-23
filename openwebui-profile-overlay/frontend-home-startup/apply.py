@@ -150,6 +150,16 @@ def patch_chat(source):
 \tconst initNewChat = async (preserveStartupPrompt = false) => {""")
     source = once(source, "\t\tawait restoreChatInput(sessionStorage.getItem('chat-input'));",
                   "\t\tif (preserveStartupPrompt !== true) await restoreChatInput(sessionStorage.getItem('chat-input'));")
+    source = once(source,
+                  "\t\tif ($config?.features?.main_unified_login && !prompt) { const guestDraft = consumeGuestDraft(); if (guestDraft) prompt = guestDraft; }",
+                  """\t\t// 登录回跳只给空编辑器回填游客草稿，和原生草稿一样同步可见文字，不触发发送。
+\t\tif ($config?.features?.main_unified_login && messageInput && !prompt && !$page.url.searchParams.get('q')) {
+\t\t\tconst guestDraft = consumeGuestDraft();
+\t\t\tif (guestDraft) {
+\t\t\t\tprompt = guestDraft;
+\t\t\t\tmessageInput.setText(guestDraft);
+\t\t\t}
+\t\t}""")
     source = once(source, "\t\tconst isSameOrigin = event.origin === window.origin;",
                   "\t\tif (homePreparing) return;\n\t\tconst isSameOrigin = event.origin === window.origin;")
     source = once(source, "\t\t\t\t\t{:else}\n\t\t\t\t\t\t<Navbar",

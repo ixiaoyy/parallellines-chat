@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 APP = "src/app.html"
 API = "src/lib/apis/index.ts"
+LAYOUT = "src/routes/+layout.svelte"
 ANCHOR = b'\t\t<meta name="robots" content="noindex,nofollow" />\n'
 PRELOAD = (
     b'\t\t<link rel="preload" href="/api/config" as="fetch" '
@@ -44,11 +45,19 @@ def once(source, before, after):
     return source.replace(before, after, 1)
 
 
-def transform(relative, source):
+def transform(relative, source, browser=None):
+    """首屏与应用使用同版统一登录协议，只有无本地身份的首页可在应用加载前接续。"""
     if relative == APP:
         result = once(source, ANCHOR, ANCHOR + PRELOAD + GUEST_STYLE)
         script = (HERE / "guest-entry.js").read_bytes().replace(b"\r\n", b"\n").rstrip()
+        # 原模块无导入依赖，内联进闭包，避免为提前登录增加一次脚本往返或维护两份身份校验。
+        if not browser or b"</script" in browser.lower() or b"\nimport " in browser:
+            raise ValueError("invalid_inline_unified_browser")
+        script = once(script, b"/* unified-browser */", browser.replace(b"\nexport ", b"\n"))
         return once(result, b"\t</body>", b"\t\t<script>\n" + script + b"\n\t\t</script>\n\t</body>")
+    if relative == LAYOUT:
+        return once(source, b"stopState = watchUnifiedSession((state) => {",
+                    b"stopState = (window.__plTakeHomeSession ?? watchUnifiedSession)((state) => {")
     prefix, match, body = source.partition(CONFIG_BEFORE)
     if not match or body.count(CONFIG_BEFORE):
         raise ValueError("config_preload_source_drift")
@@ -64,14 +73,15 @@ def apply(root, check=False):
     root = Path(root).resolve(strict=True)
     expected = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["files"]
     pending = {}
-    for relative in (APP, API):
+    browser = (root / "src/lib/apis/main-unified-browser.mjs").read_bytes()
+    for relative in (APP, API, LAYOUT):
         target = root / relative
         if target.is_symlink() or not target.resolve().is_relative_to(root):
             raise ValueError("config_preload_invalid_app_path")
         source = target.read_bytes()
         if hashlib.sha256(source).hexdigest() != expected[relative]["before_sha256"]:
             raise ValueError(f"config_preload_source_drift:{relative}")
-        result = transform(relative, source)
+        result = transform(relative, source, browser)
         if hashlib.sha256(result).hexdigest() != expected[relative]["after_sha256"]:
             raise ValueError(f"config_preload_result_drift:{relative}")
         pending[target] = result

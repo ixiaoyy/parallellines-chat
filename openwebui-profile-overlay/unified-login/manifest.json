@@ -55,7 +55,7 @@
     },
     "src/lib/apis/main-unified-browser.mjs": {
       "before_sha256": null,
-      "after_sha256": "db8315f19dc21e7dac11f61830cee94b29e7fcc27b37db638292cc3ca5f908be"
+      "after_sha256": "601b1869cbed038380ffa8e5490716c34448eb9dfe6de6e89a661f02cbc5fd68"
     },
     "src/lib/components/layout/GuestChatShell.svelte": {
       "before_sha256": null,

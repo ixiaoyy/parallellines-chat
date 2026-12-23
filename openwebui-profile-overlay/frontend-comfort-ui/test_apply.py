@@ -1,6 +1,7 @@
 """Tests for the frontend-comfort-ui overlay."""
 import hashlib
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -9,12 +10,6 @@ from pathlib import Path
 from apply import ADDED_FILES, PATCHERS, apply
 
 HERE = Path(__file__).parent
-CACHED_SOURCE = (
-    HERE.parent.parent
-    / ".build"
-    / "chat-home-startup-20261210"
-    / "open-webui-f7ac7ee10962ddec0017f5c29b6740d9b9c5faca"
-)
 
 
 class ComfortUiOverlayTest(unittest.TestCase):
@@ -33,15 +28,17 @@ class ComfortUiOverlayTest(unittest.TestCase):
         self.assertLess(len(css.splitlines()), 500)
 
     def test_apply_check_and_write_on_isolated_copy(self):
-        if not CACHED_SOURCE.exists():
-            self.skipTest("Cached Open WebUI source not present locally")
+        # 本层前像包含当前登录脚本和根布局，不把旧版构建缓存当成当前发布输入。
+        source = os.environ.get("OPENWEBUI_HOME_STARTUP_BASELINE")
+        if not source:
+            self.skipTest("Set OPENWEBUI_HOME_STARTUP_BASELINE to the source after frontend-home-startup")
         manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory(prefix="pl-comfort-ui-") as tmp:
             root = Path(tmp)
             for rel in PATCHERS:
                 dst = root / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(CACHED_SOURCE / rel, dst)
+                shutil.copy2(Path(source) / rel, dst)
 
             apply(root, check=True)
             self.assertFalse((root / "src/lib/styles/comfort-ui.css").exists())

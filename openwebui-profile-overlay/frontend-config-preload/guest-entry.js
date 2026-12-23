@@ -1,12 +1,31 @@
 (() => {
 	const fastKey = '__plChatInitialConfig';
-	const draftKey = 'pl:unified-guest-draft.v1';
+	/* unified-browser */
 	// 普通游客首页才显示提前登录；回跳、草稿、已有会话和嵌入页仍由 Chat 处理。
 	function isFreshHome() {
 		return window.top === window && location.href === 'https://chat.pingxingxian.space/' &&
 			!document.cookie.split(';').some((item) => item.trimStart().startsWith('token=')) &&
 			localStorage.getItem('token') === null && localStorage.getItem('redirectPath') === null &&
-			sessionStorage.getItem(draftKey) === null;
+			sessionStorage.getItem(DRAFT_KEY) === null;
+	}
+	// 首次进入且主应用尚未接手时，先启动同一条主站状态监听。回跳和换号只由原应用处理。
+	function startHomeLogin() {
+		let receive = (state) => {
+			// 另一标签刚写入凭据时丢弃旧结果，让主应用按新身份重建监听。
+			if (!isFreshHome()) {
+				stop();
+				delete window.__plTakeHomeSession;
+				return;
+			}
+			void syncUnifiedSession(state).catch(() => console.warn('main_unified_state_unavailable'));
+		};
+		const stop = watchUnifiedSession((state) => receive(state));
+		// 应用就绪后沿用当前帧和在途请求，不再查询一次，也不缓存上次的身份结果。
+		window.__plTakeHomeSession = (onState) => {
+			delete window.__plTakeHomeSession;
+			receive = onState;
+			return stop;
+		};
 	}
 	try {
 		if (!isFreshHome() || typeof AbortSignal.timeout !== 'function') return;
@@ -21,6 +40,7 @@
 			if (!response.ok || response.redirected) return;
 			const config = await response.json();
 			if (config?.status !== true || config.features?.main_unified_login !== true || !isFreshHome()) return;
+			if (window[fastKey]) startHomeLogin();
 			const splash = document.getElementById('splash-screen');
 			if (!splash) return;
 			const locale = localStorage.locale || config.default_locale || navigator.language;

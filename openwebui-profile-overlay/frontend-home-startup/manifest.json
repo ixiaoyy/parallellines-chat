@@ -26,7 +26,7 @@
     },
     "src/lib/components/chat/Chat.svelte": {
       "before_sha256": "1fa6a339219463db696fddd2d252a5531e780982bec9ec97858fb941ae01d555",
-      "after_sha256": "81dd99e8f1df425b99f3a5c3447169fe54169c253f133c5f390051e2c5c2010c"
+      "after_sha256": "d988e6171aee199cb2a696ea50971f1140f132e5c4a6ea24f728ead32cd63cc9"
     },
     "src/lib/components/chat/Placeholder.svelte": {
       "before_sha256": "99d248aea0082eaab52bb97aaf760e5fc109982a5cfd2f9821034cfbd1e8dc7a",

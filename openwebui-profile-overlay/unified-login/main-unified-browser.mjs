@@ -34,6 +34,11 @@ export function safeReturn(value) {
 /** 只保留本标签页游客新写的纯文本，不读取旧账号 chat-input/附件或自动发送。 */
 export function saveGuestDraft(text, storage = sessionStorage) {
 	const value = typeof text === 'string' ? text.slice(0, MAX_DRAFT) : '';
+	// 自动接续或用户清空输入时不留空草稿，否则回跳会为恢复草稿等完整模型列表。
+	if (value === '') {
+		storage.removeItem(DRAFT_KEY);
+		return;
+	}
 	storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, text: value }));
 }
 

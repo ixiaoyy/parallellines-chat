@@ -27,6 +27,12 @@ test('guest draft stays local, bounded and never sends a model request', async (
   assert.deepEqual(f.calls, [['assign', '/oauth/oidc/login']]);
   assert.equal(m.consumeGuestDraft(f.environment.sessionStorage), '中文草稿');
   assert.equal(m.consumeGuestDraft(f.environment.sessionStorage), '');
+  m.saveGuestDraft('  ', f.environment.sessionStorage);
+  assert.equal(m.readGuestDraft(f.environment.sessionStorage), '  ');
+  m.saveGuestDraft('', f.environment.sessionStorage);
+  assert.equal(f.environment.sessionStorage.getItem(m.DRAFT_KEY), null);
+  await m.syncUnifiedSession(central, f.environment);
+  assert.equal(f.environment.sessionStorage.getItem(m.DRAFT_KEY), null, '自动接续不应阻塞空白首页的输入框');
   for (const value of ['//evil.invalid', '/%2f%2fevil.invalid', '/auth?token=x', '/oauth/oidc/login', '/\\evil.invalid']) assert.equal(m.safeReturn(value), '/');
   assert.equal(m.safeReturn('/c/123?x=1#last'), '/c/123?x=1#last');
   assert.equal(m.isMainLogout('https://pingxingxian.space/auth/unified/logout?ticket=' + 't'.repeat(43)), true);

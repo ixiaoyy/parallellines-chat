@@ -17,11 +17,15 @@
   "files": {
     "src/app.html": {
       "before_sha256": "eb155db9b517ab59d3130c2f850b2319df3982555661530e5d96d80bdc4f5d9c",
-      "after_sha256": "9d3146f0166c52f8104e0320c5cea05e5de3a2ba0315ba174b72ceb7788bf162"
+      "after_sha256": "15d4f950520db119ca49a736428a3b2ab7769f4dda867f5d72f453559645527f"
     },
     "src/lib/apis/index.ts": {
       "before_sha256": "8b550a71de770c69f3bc30d2ea5612e5bfdedf4101ba4aa208794e58958864cc",
       "after_sha256": "a60519bd12d7ae1b1d4a15479b249107047d6c5dec526326d702cbf3f216d76c"
+    },
+    "src/routes/+layout.svelte": {
+      "before_sha256": "d82955d21333f62c7368345b932e9edec25933af4c85db0e989a5fc6df421d59",
+      "after_sha256": "00ffaee0dd7fcd4ff2778b48884a6d3f6b1de393d02f930eef6c67dd8f8fd0f6"
     }
   }
 }
