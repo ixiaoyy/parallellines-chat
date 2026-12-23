@@ -13,7 +13,7 @@ def classify(paths):
                 name.startswith('test_') or name == 'browser-smoke.mjs'):
             continue
         if re.fullmatch(r'openwebui-profile-overlay/frontend-(performance|bootstrap|auth-recovery|i18n|chat-rooms|'
-                        r'chat-error-guidance|model-capabilities|config-preload|home-startup|comfort-ui)/.+', path):
+                        r'chat-error-guidance|model-capabilities|config-preload|home-startup|comfort-ui|browser-icons)/.+', path):
             frontend = True
         elif path.startswith('openwebui-profile-overlay/frontend-silent-recovery/') and not path.endswith('/apply_backend.py'):
             frontend = True

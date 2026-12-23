@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { packageFrontendBuild, privateDebugDockerIgnore, verifyPublicFrontend } from './frontend-build-artifacts.mjs';
 
+import { applyBrowserIcons } from '../openwebui-profile-overlay/frontend-browser-icons/apply.mjs';
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const UPSTREAM_VERSION = '0.12.5';
 export const UPSTREAM_COMMIT = 'f7ac7ee10962ddec0017f5c29b6740d9b9c5faca';
@@ -367,6 +369,7 @@ export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 	}
 
 	const builtDir = path.join(source, 'build');
+	applyBrowserIcons(builtDir, repositoryRoot);
 	const appliedUmamiSha = applyUmamiLoader(builtDir, repositoryRoot, options.umamiEnabled);
 	const result = packageFrontendBuild({
 		built: builtDir,
