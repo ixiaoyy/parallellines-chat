@@ -35,18 +35,31 @@ function replyFinishFailure(req, res, code, retryUrl = '/') {
   });
   res.end(page.html);
 }
-/** 只接管标准 Chat 登录，不能替其他客户端、静默恢复或额外身份挑战做决定。 */
-function isChatLogin(interaction, client) {
+// 表单路径按已登记客户端分离；提交时还需与签名交互中保存的客户端逐一比对。
+const handoffs = new Map([
+  ['parallellines-openwebui', 'chat'],
+  ['parallellines-newapi', 'newapi'],
+  ['parallellines-tavern', 'tavern'],
+]);
+
+/** 只对已核实的各客户端普通顶层登录提速。额外挑战、其他范围和静默恢复保留原交互。 */
+function isDirectLogin(interaction, client) {
   const params = interaction?.params;
-  return client?.clientId === 'parallellines-openwebui' && params?.client_id === client.clientId &&
-    params.redirect_uri === client.callbackUri && params.response_type === 'code' &&
-    params.prompt === 'consent' && params.code_challenge_method === 'S256' &&
-    params.state && params.nonce && params.scope?.split(' ').includes('openid') && interaction.prompt?.name === 'login' &&
-    !interaction.result && !interaction.lastSubmission && interactionIdPattern.test(interaction.uid);
+  if (!client || !params || params.client_id !== client.clientId || params.redirect_uri !== client.callbackUri ||
+      params.response_type !== 'code' || params.code_challenge_method !== 'S256' || !params.state ||
+      interaction.prompt?.name !== 'login' || interaction.result || interaction.lastSubmission ||
+      !interactionIdPattern.test(interaction.uid)) return false;
+  const scopes = new Set((params.scope || '').split(' '));
+  if (!scopes.has('openid')) return false;
+  if (client.clientId === 'parallellines-openwebui') return params.prompt === 'consent' && !!params.nonce;
+  // New API 使用 OAuth + UserInfo，不新增 nonce 假设；Synapse 要求 OIDC nonce，二者均无离线刷新权限。
+  if (params.prompt || params.max_age !== undefined || !scopes.has('profile')) return false;
+  if (client.clientId === 'parallellines-tavern') return !!params.nonce && scopes.size === 2;
+  return client.clientId === 'parallellines-newapi' && [...scopes].every(s => ['openid', 'profile', 'email'].includes(s));
 }
 
 /** 在发行方生成交互及签名 Cookie 后直接展示同源提交页，GET 本身绝不签发主站审批码。 */
-function installChatHandoff(provider, config, client) {
+function installLoginHandoff(provider, config, clientsById) {
   provider.use(async (ctx, next) => {
     await next();
     if (ctx.method !== 'GET' || ctx.status !== 303 || ctx.oidc?.route !== 'authorization' ||
@@ -54,10 +67,16 @@ function installChatHandoff(provider, config, client) {
         ctx.get('sec-fetch-dest') !== 'document' || !ctx.get('accept').includes('text/html') ||
         !mainSessionCookie(ctx.get('cookie'), config.secureCookies)) return;
     const interaction = ctx.oidc.entities.Interaction;
-    if (!isChatLogin(interaction, client) ||
+    const client = clientsById.get(interaction?.params?.client_id);
+    // 发行方会剔除未获同意的 offline_access；非 Chat 的额外范围仍由原登录页处理。
+    if (client && !client.refreshEnabled && ctx.query.scope !== interaction.params.scope) return;
+    if (!isDirectLogin(interaction, client) ||
         ctx.response.get('location') !== config.mainOrigin + '/auth/chat?interaction_id=' + interaction.uid) return;
     const nonce = randomBytes(18).toString('base64');
-    const callbackOrigin = new URL(client.callbackUri).origin;
+    const target = handoffs.get(client.clientId);
+    // Synapse 完成回调后还需回到 Element，不能放宽到任意来源。
+    const callbackOrigin = new URL(client.callbackUri).origin +
+      (target === 'tavern' ? ' https://tavern.pingxingxian.space' : '');
     // 只允许当前脚本与固定的表单回程；浏览器只发 Origin，不能将授权参数随 Referer 传出。
     ctx.remove('Location');
     ctx.status = 200;
@@ -67,12 +86,13 @@ function installChatHandoff(provider, config, client) {
     ctx.set('X-Content-Type-Options', 'nosniff');
     ctx.set('Content-Security-Policy', `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${callbackOrigin}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`);
     const zh = loginFailureLanguage(ctx.req.headers) === 'zh-CN';
-    const message = zh ? '正在进入聊天…' : 'Opening chat…';
+    const message = target === 'newapi' ? (zh ? '正在登录…' : 'Signing in…') :
+      (zh ? '正在进入聊天…' : 'Opening chat…');
     ctx.body = `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${message}</title>
 <style nonce="${nonce}">body{color-scheme:light dark;margin:0;min-height:100svh;display:grid;place-items:center;
 font:16px system-ui;color:CanvasText;background:Canvas}form{text-align:center}</style>
-<form method="post" action="/auth/oidc/interaction/chat">
+<form method="post" action="/auth/oidc/interaction/${target}">
 <p role="status">${message}</p>
 <input type="hidden" name="interaction_id" value="${interaction.uid}">
 <button type="submit">${zh ? '继续登录' : 'Continue'}</button></form>
@@ -81,7 +101,7 @@ setTimeout(()=>{button.hidden=false},10000);document.forms[0].submit();</script>
   });
 }
 
-/** 两个同源完成入口共用有界解析，快速入口只接受交互编号，拒绝浏览器提供的审批码。 */
+/** 同源完成入口共用有界解析，快速入口只接受交互编号，拒绝浏览器提供的审批码。 */
 async function finishBody(req, direct) {
   const mime = (req.headers['content-type'] || '').split(';')[0].trim();
   if (direct && mime !== 'application/x-www-form-urlencoded') throw new Error('invalid_finish_body');
@@ -233,8 +253,7 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
     },
   });
   provider.proxy = true;
-  const chat = clientsById.get('parallellines-openwebui');
-  if (config.unifiedAuthEnabled && chat) installChatHandoff(provider, config, chat);
+  if (config.unifiedAuthEnabled) installLoginHandoff(provider, config, clientsById);
   // 发行方单实例运行；同一次交互在主站审批和兑换期间只能有一个提交者。
   const finishing = new Set();
   const callback = provider.callback();
@@ -260,7 +279,8 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
     req.headers['x-forwarded-proto'] = new URL(config.issuer).protocol.slice(0, -1);
     req.headers['x-forwarded-host'] = new URL(config.issuer).host;
     if (await relyingPartySessions(req, res, requested)) return;
-    const direct = config.unifiedAuthEnabled && chat && requested.pathname === publicPrefix + '/interaction/chat';
+    const direct = config.unifiedAuthEnabled && [...handoffs].find(([, route]) =>
+      requested.pathname === publicPrefix + '/interaction/' + route)?.[0];
     if (req.method === 'POST' && (direct || requested.pathname === publicPrefix + '/interaction/finish')) {
       if (req.headers.origin !== config.mainOrigin) return reply(res, 403, 'origin_rejected');
       if (direct && (req.headers.host !== new URL(config.issuer).host ||
@@ -288,8 +308,9 @@ export function createIdentityProvider({ config, store, fetchImpl }) {
         }
         // Only fixed, registered application locations can be used for recovery.
         retryUrl = recoveryUrlFor(registered.clientId);
-        if (direct && !isChatLogin(details, chat)) return replyFinishFailure(req, res, 'interaction_mismatch', retryUrl);
-        if (config.unifiedAuthEnabled && registered === chat) {
+        if (direct && (direct !== registered.clientId || !isDirectLogin(details, registered))) return replyFinishFailure(req, res, 'interaction_mismatch', retryUrl);
+        // 同一交互的轻量提交和原审批页共用防重，防止不同入口同时兑换。
+        if (config.unifiedAuthEnabled) {
           if (details.result || finishing.has(details.uid)) return replyFinishFailure(req, res, 'interaction_used', retryUrl);
           pendingId = details.uid;
           finishing.add(pendingId);

@@ -140,10 +140,10 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
 
     async function begin(client, { browser = new Browser(), headers, pkce = 'S256', redirectUri = client.callbackUri,
       scope = client.clientId === 'parallellines-openwebui' ? 'openid profile offline_access' : 'openid profile',
-      prompt = client.clientId === 'parallellines-openwebui' ? 'consent' : undefined } = {}) {
+      prompt = client.clientId === 'parallellines-openwebui' ? 'consent' : undefined, omitNonce = false } = {}) {
       const verifier = oidc.randomPKCECodeVerifier();
-      const state = oidc.randomState(), nonce = oidc.randomNonce();
-      const parameters = { redirect_uri: redirectUri, scope, state, nonce, ...(prompt ? { prompt } : {}) };
+      const state = oidc.randomState(), nonce = omitNonce ? undefined : oidc.randomNonce();
+      const parameters = { redirect_uri: redirectUri, scope, state, ...(nonce ? { nonce } : {}), ...(prompt ? { prompt } : {}) };
       if (pkce !== 'missing') {
         parameters.code_challenge = pkce === 'plain' ? verifier : await oidc.calculatePKCECodeChallenge(verifier);
         parameters.code_challenge_method = pkce;
@@ -636,7 +636,7 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
         }
       }
     });
-    await t.test('Chat 直接提交：只节省网页往返，保留交互、审批、一次兑换和完整回调', async () => {
+    await t.test('三个客户端直接提交：只节省网页往返，保留交互、审批、一次兑换和完整回调', async () => {
       config.unifiedAuthEnabled = true;
       restart();
       const headers = { Accept: 'text/html', 'Sec-Fetch-Dest': 'document', Cookie: centralCookie };
@@ -644,12 +644,17 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
       assert.equal(mainSessionCookie('other=x; ' + secure, true), secure);
       assert.equal(mainSessionCookie(secure + '; ' + secure, true), null);
       assert.equal(mainSessionCookie(centralCookie, true), null);
-      for (const client of [apiClient, tavernClient]) assertMainRedirect(await begin(client, { headers }));
+      for (const client of [apiClient, tavernClient]) {
+        assertMainRedirect(await begin(client, { headers, prompt: 'consent' }));
+        assertMainRedirect(await begin(client, { headers, scope: 'openid profile offline_access' }));
+      }
       assertMainRedirect(await begin(chatClient, { headers: { ...headers, Cookie: '' } }));
       assertMainRedirect(await begin(chatClient, { headers: { ...headers, 'Sec-Fetch-Dest': 'iframe' } }));
       assertMainRedirect(await begin(chatClient, { headers, prompt: '' }));
-      const start = async () => {
-        const flow = await begin(chatClient, { headers });
+      assertMainRedirect(await begin(tavernClient, { headers, omitNonce: true }));
+      const start = async (client = chatClient) => {
+        // New API 实际使用无 nonce 的授权码请求；Synapse 和 Chat 仍校验 nonce。
+        const flow = await begin(client, { headers, omitNonce: client === apiClient });
         assert.equal(flow.response.status, 200);
         assert.equal(flow.response.headers.get('location'), null);
         assert.match(flow.response.headers.get('cache-control'), /no-store/);
@@ -660,7 +665,7 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
         flow.browser.cookies.set('main', { hostname: '127.0.0.1', path: '/', value: centralCookie });
         return flow;
       };
-      const submit = (flow, extra = {}, fields = {}) => flow.browser.request(issuer + '/interaction/chat', {
+      const submit = (flow, extra = {}, fields = {}, route = 'chat') => flow.browser.request(issuer + '/interaction/' + route, {
         method: 'POST', headers: { Origin: mainOrigin, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'document', ...extra },
         body: new URLSearchParams({ interaction_id: flow.interaction, ...fields }),
       });
@@ -681,6 +686,16 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
       assert.ok(tokens.refresh_token);
       const info = await fetch(userinfoEndpoint, { headers: { Authorization: 'Bearer ' + tokens.access_token } });
       assert.equal((await info.json()).pl_unified_browser, true);
+      // 两个非 Chat 客户端只能消费各自的交互，不获得刷新令牌。
+      for (const [client, route] of [[apiClient, 'newapi'], [tavernClient, 'tavern']]) {
+        const other = await start(client);
+        assert.equal((await submit(other)).status, 403);
+        const response = await submit(other, {}, {}, route);
+        const back = await callbackAfterFinish(other, response);
+        const issued = await exchange({ ...other, callback: back });
+        assert.equal(issued.claims().aud, client.clientId);
+        assert.equal(issued.refresh_token, undefined);
+      }
       approveStatus = 401;
       const expired = await start();
       const redirect = await submit(expired);
@@ -690,7 +705,7 @@ test('three clients: real OIDC protocol and persisted Main binding isolation', a
       assert.equal(login.searchParams.get('redirect'), '/auth/chat?interaction_id=' + expired.interaction);
       approveStatus = 503;
       assert.equal((await submit(await start())).status, 403);
-      assert.equal(autoApprovals, 3);
+      assert.equal(autoApprovals, 5);
     });
   } finally {
     if (opServer) await close(opServer);
