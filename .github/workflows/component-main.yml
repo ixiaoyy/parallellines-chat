@@ -3,7 +3,6 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/component-main.yml'
       - 'identity-bridge/**'
       - '!identity-bridge/test/**'
       - '!identity-bridge/**/*.md'
