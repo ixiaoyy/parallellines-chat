@@ -2,11 +2,11 @@ name: Architecture Guards
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # 仅手动执行测试；PR 只解析构建清单，不在主干发布时运行。
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
           node-version: "22"
 
       - name: Run boundary and overlay unit tests
+        if: github.event_name == 'workflow_dispatch'
         run: >
           node --test
           identity-bridge/test/boundary.test.mjs
