@@ -112,6 +112,7 @@ export function parseCliArgs(argv) {
 	let dryRun = false;
 	let frontendOnly = false;
 	let umamiEnabled = false;
+	let sourcemap = true;
 	let release = false;
 	let features = null;
 	let extend = [];
@@ -129,6 +130,8 @@ export function parseCliArgs(argv) {
 			release = true;
 		} else if (arg === '--umami') {
 			umamiEnabled = true;
+		} else if (arg === '--no-sourcemap') {
+			sourcemap = false;
 		} else if (arg === '--features') {
 			const next = argv[++i];
 			if (!next) throw new Error('missing_features_value');
@@ -184,7 +187,7 @@ export function parseCliArgs(argv) {
 		throw new Error('output_exists_preserve_artifact');
 	}
 
-	return { source, output, prepared, dryRun, frontendOnly, umamiEnabled, featureOrder, fromFeature };
+	return { source, output, prepared, dryRun, frontendOnly, umamiEnabled, sourcemap, featureOrder, fromFeature };
 }
 
 export function resolveFeatureChain({ features = null, extend = [] } = {}) {
@@ -368,9 +371,17 @@ export function runUnifiedFrontendBuild(argv, repositoryRoot = REPO_ROOT) {
 		APP_BUILD_CHANNEL: 'unknown'
 	};
 
+	const viteArgs = [
+		`--max-old-space-size=${heap}`,
+		'node_modules/vite/bin/vite.js',
+		'build',
+		'--sourcemap',
+		options.sourcemap ? 'hidden' : 'false'
+	];
+
 	for (const args of [
 		['scripts/encryption/artifact.mjs'],
-		[`--max-old-space-size=${heap}`, 'node_modules/vite/bin/vite.js', 'build', '--sourcemap', 'hidden']
+		viteArgs
 	]) {
 		const result = spawnSync(process.execPath, args, {
 			cwd: source,

@@ -146,13 +146,6 @@ jobs:
           path: .build/locked-openwebui
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        if: steps.frontend-cache.outputs.cache-hit != 'true'
-        with:
-          node-version: '22.14.0'
-          cache: npm
-          cache-dependency-path: .build/locked-openwebui/package-lock.json
-
       - name: Verify both commits and the original dependency lock
         if: steps.frontend-cache.outputs.cache-hit != 'true'
         env:
@@ -168,20 +161,39 @@ jobs:
           verifyUpstreamPackage('.build/locked-openwebui');
           NODE
 
-      - name: Install only the locked frontend dependencies
+      - name: Restore locked upstream node_modules cache
+        id: upstream-nm-cache
         if: steps.frontend-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: .build/locked-openwebui/node_modules
+          key: chat-openwebui-nm-v1-ubuntu24-node2214-${{ steps.upstream.outputs.commit }}
+
+      - name: Install only the locked frontend dependencies
+        if: steps.frontend-cache.outputs.cache-hit != 'true' && steps.upstream-nm-cache.outputs.cache-hit != 'true'
         working-directory: .build/locked-openwebui
         timeout-minutes: 12
         run: npm ci --force --ignore-scripts --prefer-offline --no-audit --no-fund
+
+      - name: Save locked upstream node_modules cache
+        if: steps.frontend-cache.outputs.cache-hit != 'true' && steps.upstream-nm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: .build/locked-openwebui/node_modules
+          key: chat-openwebui-nm-v1-ubuntu24-node2214-${{ steps.upstream.outputs.commit }}
 
       - name: Build the reviewed browser assets
         if: steps.frontend-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           # 纯前端模式不应用后端；直接走统一入口，不执行会下载 Pyodide 的 npm build。
+          # 生产发布包不包含 source map，关闭 sourcemap 生成可大幅缩短 Vite 打包耗时。
           EXTRA_ARGS=()
           if [ "$UMAMI_ENABLED" = "true" ]; then
             EXTRA_ARGS+=(--umami)
+          fi
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.deployment_package }}" = "true" ]; then
+            EXTRA_ARGS+=(--no-sourcemap)
           fi
           # 常规前端保留已部署的管理员视频入口；gemini_live 只决定是否另打后端安装包。
           ORDER="$(node --input-type=module -e "import { RELEASE_FEATURE_ORDER } from './deploy/build-chat-frontend.mjs'; console.log([...RELEASE_FEATURE_ORDER,'gemini-live-preview'].join(','))")"
@@ -219,6 +231,7 @@ jobs:
           retention-days: 14
 
       - name: Upload the verified bundle as an Actions artifact
+        if: github.event_name == 'workflow_dispatch'
         id: bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
