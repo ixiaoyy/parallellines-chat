@@ -30,6 +30,7 @@ def classify(paths):
                 raise ValueError('Gemini Live browser changes require the existing explicit Gemini release')
             backend = True
         elif path in {'deploy/Dockerfile.backend', 'openwebui-profile-overlay/apply.py',
+                      'openwebui-profile-overlay/apply_memory_optimization.py',
                       'openwebui-profile-overlay/apply_responses.py', 'openwebui-profile-overlay/apply_model_auth.py',
                       'openwebui-profile-overlay/apply_openrouter_free.py', 'openwebui-profile-overlay/main_model_auth.py',
                       'openwebui-profile-overlay/main_model_silent_recovery.py', 'openwebui-profile-overlay/main_profile_sync.py',

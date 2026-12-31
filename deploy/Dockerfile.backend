@@ -13,5 +13,6 @@ RUN --network=none --mount=type=bind,source=.,target=/overlay,ro \
     python -B personal-connections/apply.py /app --backend-only; \
     python -B gemini-live-preview/apply.py /app --backend-only; \
     python -B apply_responses.py "$root"; \
+    python -B apply_memory_optimization.py "$root"; \
     cp unified-login/start.sh /app/backend/unified-start.sh
 CMD ["bash", "/app/backend/unified-start.sh"]
