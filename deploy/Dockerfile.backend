@@ -1,4 +1,9 @@
 # syntax=docker/dockerfile:1
+# 1.1.3 恢复了重型可选依赖的按需导入。单独校验官方 wheel，不把安装包带入运行镜像。
+FROM scratch AS splitter-wheel
+ADD --checksum=sha256:50edeb318b3be6a6308dddd7d616ab82823a9ccbea59a9c14c58a7b91df60295 \
+    https://files.pythonhosted.org/packages/c7/51/2880d2e88cce13c1180178f7e8dc796c2f45b2dc09cc09ed407d116c08cc/langchain_text_splitters-1.1.3-py3-none-any.whl /wheels/
+
 # 使用公开官方基底，不依赖生产容器；网页在独立只读目录，保留原版 Pyodide。
 FROM ghcr.io/open-webui/open-webui:v0.12.5@sha256:0caf3d68199bcd8b7051775778691dfa5f3c8a355d1d6484000171b2974f40f9
 RUN --network=none --mount=type=bind,source=.,target=/overlay,ro \
@@ -15,4 +20,10 @@ RUN --network=none --mount=type=bind,source=.,target=/overlay,ro \
     python -B apply_responses.py "$root"; \
     python -B apply_memory_optimization.py "$root"; \
     cp unified-login/start.sh /app/backend/unified-start.sh
+
+# 仅替换分块器，沿用完整版的 LangChain Core、文档解析与模型依赖。
+RUN --network=none --mount=type=bind,from=splitter-wheel,source=/wheels,target=/wheels,ro \
+    python -m pip --isolated --disable-pip-version-check install --no-cache-dir \
+        --no-index --no-deps --find-links=/wheels langchain-text-splitters==1.1.3
+
 CMD ["bash", "/app/backend/unified-start.sh"]
